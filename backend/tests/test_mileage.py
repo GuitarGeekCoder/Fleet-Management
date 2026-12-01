@@ -3,18 +3,12 @@ import pytest
 from app.core.mileage import calculate_mileage
 
 
-def test_full_tank_mileage():
+def test_mileage_uses_current_entry_fuel():
     assert calculate_mileage(45000, 45600, 100) == 6.0
 
 
-def test_mileage_with_partial_refills():
-    assert calculate_mileage(45000, 45600, 80, 20) == 6.0
-
-
-def test_partial_tank():
-    assert calculate_mileage(
-        45000, 45200, 20, is_full_tank=False
-    ) is None
+def test_mileage_uses_previous_valid_odometer_for_each_entry():
+    assert calculate_mileage(45000, 45200, 20) == 10.0
 
 
 def test_decreasing_odometer():
@@ -30,11 +24,6 @@ def test_zero_fuel():
 def test_negative_fuel():
     with pytest.raises(ValueError):
         calculate_mileage(45000, 45600, -10)
-
-
-def test_negative_partial_fuel():
-    with pytest.raises(ValueError):
-        calculate_mileage(45000, 45600, 80, -20)
 
 
 def test_invalid_numeric_value():

@@ -81,3 +81,28 @@ def test_nominatim_network_failure_is_explicit(monkeypatch):
     monkeypatch.setattr(geocoding.requests, "get", fail_request)
     with pytest.raises(geocoding.GeocodingUnavailable):
         geocoding.search_address("a valid address")
+
+
+def test_distinct_requests_are_rate_limited(monkeypatch):
+    reset_geocoding(monkeypatch)
+    now = [100.0]
+    request_times = []
+
+    def fake_sleep(seconds):
+        now[0] += seconds
+
+    def fake_get(*_args, **_kwargs):
+        request_times.append(now[0])
+        return MockResponse([])
+
+    monkeypatch.setattr(geocoding.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(geocoding.time, "sleep", fake_sleep)
+    monkeypatch.setattr(geocoding.requests, "get", fake_get)
+
+    geocoding.search_address("first address")
+    geocoding.search_address("second address")
+
+    assert (
+        request_times[1] - request_times[0]
+        >= geocoding.MIN_REQUEST_INTERVAL_SECONDS - 1e-9
+    )

@@ -2,7 +2,7 @@ import io
 import re
 from math import isfinite
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import pytesseract
 from PIL import Image, ImageEnhance, ImageOps, UnidentifiedImageError
@@ -16,10 +16,7 @@ def _run_tesseract(image: Image.Image) -> str:
 
     text = pytesseract.image_to_string(
         enhanced,
-        config=(
-            "--psm 6 "
-            "-c tessedit_char_whitelist=0123456789.,"
-        ),
+        config="--psm 6 ",
         timeout=10,
     )
     return text.strip()
@@ -109,6 +106,56 @@ def extract_numeric_candidates(text: str) -> List[float]:
     return results
 
 
+def _has_confused_numeric_token(text: str) -> bool:
+    return bool(
+        re.search(
+            r"(?=[A-Z0-9.,]*\d)[A-Z0-9.,]*[OIB][A-Z0-9.,]*",
+            text.upper(),
+        )
+    )
+
+
+def extract_field_candidates(
+    text: str,
+    field_label: str,
+) -> List[float]:
+    label = field_label.lower()
+    text = text.upper()
+
+    if _has_confused_numeric_token(text):
+        return []
+
+    number = r"(\d+(?:[.,]\d+)*)"
+
+    if "odometer" in label:
+        patterns = [
+            rf"\b(?:ODOMETER|ODO)\b[ \t:=-]*{number}",
+            rf"{number}[ \t]*KM\b",
+        ]
+
+    elif "fuel" in label:
+        patterns = [
+            rf"\b(?:VOLUME|QTY|QUANTITY|LITRES?|LITERS?)\b[ \t:=-]*{number}",
+            rf"{number}[ \t]*(?:LITRES?|LITERS?|LTRS?|LTR|L)\b",
+        ]
+
+    else:
+        return extract_numeric_candidates(text)
+
+    candidates = []
+
+    for pattern in patterns:
+        matches = re.findall(pattern, text)
+
+        for match in matches:
+            candidates.extend(
+                extract_numeric_candidates(match)
+            )
+
+    # Repeated labels and units can refer to the same single reading.
+    return list(dict.fromkeys(candidates))
+
+
 def verify_reading(
     ocr_text: str,
     manual_value: float,
@@ -118,6 +165,9 @@ def verify_reading(
         return False
 
     if not isfinite(tolerance) or tolerance < 0:
+        return False
+
+    if _has_confused_numeric_token(ocr_text):
         return False
 
     candidates = extract_numeric_candidates(ocr_text)
@@ -138,8 +188,7 @@ def verify_image_reading(
     """
     Runs Tesseract OCR on image bytes and compares the extracted reading against
     the operator's manual input. Never raises for unreadable/mismatched photos;
-    instead returns structured status ('MATCH', 'MISMATCH', 'UNREADABLE') so
-    entries can be flagged for owner review.
+    instead returns a structured status ('MATCH', 'MISMATCH', 'UNREADABLE').
     """
     if not isfinite(manual_value) or manual_value <= 0:
         return {
@@ -163,7 +212,7 @@ def verify_image_reading(
             "reason": f"{field_label} image could not be read by OCR",
         }
 
-    candidates = extract_numeric_candidates(ocr_text)
+    candidates = extract_field_candidates(ocr_text, field_label)
 
     if len(candidates) == 0:
         return {
@@ -203,4 +252,70 @@ def verify_image_reading(
         "extracted_value": detected_value,
         "candidates": candidates,
         "reason": f"{field_label} mismatch: OCR detected {detected_value}, entered {manual_value}",
+    }
+
+def normalize_vehicle_number(value: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", value.upper())
+
+
+def verify_vehicle_plate(
+    image_bytes: bytes,
+    vehicle_number: str,
+) -> dict:
+
+    try:
+        text = extract_text_from_bytes(image_bytes)
+    except ValueError:
+        return {
+            "status": "UNREADABLE",
+            "matched": False,
+            "reason": "Unable to read vehicle number plate",
+        }
+
+    strict_pattern = (
+        r"\b(?:"
+        r"[A-Z]{2}[-\s]*\d{1,2}[-\s]*[A-Z]{1,3}[-\s]*\d{1,4}"
+        r"|"
+        r"\d{2}[-\s]*BH[-\s]*\d{4}[-\s]*[A-Z]{1,2}"
+        r")\b"
+    )
+    possible_pattern = (
+        r"\b(?:"
+        r"[A-Z]{2}[-\s]*[0-9OIB]{1,2}[-\s]*[A-Z]{1,3}[-\s]*[0-9OIB]{1,4}"
+        r"|"
+        r"[0-9OIB]{2}[-\s]*BH[-\s]*[0-9OIB]{4}[-\s]*[A-Z]{1,2}"
+        r")\b"
+    )
+    candidates = {
+        normalize_vehicle_number(value)
+        for value in re.findall(strict_pattern, text.upper())
+    }
+    possible_candidates = {
+        normalize_vehicle_number(value)
+        for value in re.findall(possible_pattern, text.upper())
+    }
+
+    if (
+        len(candidates) != 1
+        or len(possible_candidates) != 1
+        or candidates != possible_candidates
+    ):
+        return {
+            "status": "UNREADABLE",
+            "matched": False,
+            "reason": "Missing or ambiguous vehicle number",
+        }
+
+    detected = next(iter(candidates))
+    expected = normalize_vehicle_number(vehicle_number)
+    matched = detected == expected
+
+    return {
+        "status": "MATCH" if matched else "MISMATCH",
+        "matched": matched,
+        "extracted_value": detected,
+        "reason": None if matched else (
+            f"Vehicle number mismatch: detected {detected}, "
+            f"expected {expected}"
+        ),
     }

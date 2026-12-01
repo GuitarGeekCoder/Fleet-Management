@@ -242,7 +242,7 @@ export default function OwnerFuelEntriesPage() {
                   <div>
                     <span className="text-slate-500">Fuel</span>
                     <p className="font-semibold text-slate-900">
-                      {formatNumber(entry.fuel_litres)} L ({entry.is_full_tank ? 'Full' : 'Partial'})
+                      {formatNumber(entry.fuel_litres)} L
                     </p>
                   </div>
                   <div>
@@ -314,10 +314,7 @@ export default function OwnerFuelEntriesPage() {
                       {entry.distance_km != null ? `${formatNumber(entry.distance_km)} km` : '—'}
                     </td>
                     <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
-                      {formatNumber(entry.fuel_litres)} L &bull;{' '}
-                      <span className="text-xs font-semibold text-slate-600">
-                        {entry.is_full_tank ? 'Full Tank' : 'Partial'}
-                      </span>
+                      {formatNumber(entry.fuel_litres)} L
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
                       {entry.mileage_kmpl != null ? `${formatNumber(entry.mileage_kmpl)} km/L` : '—'}

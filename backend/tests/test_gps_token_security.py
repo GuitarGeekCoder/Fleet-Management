@@ -200,7 +200,6 @@ class TestGPSTokenSecurity:
                 "gps_verification_token": token_b,
                 "current_odometer": 1500.0,
                 "fuel_litres": 25.0,
-                "is_full_tank": True,
                 "latitude": 18.6510,
                 "longitude": 73.7820,
                 "accuracy_m": 10.0,

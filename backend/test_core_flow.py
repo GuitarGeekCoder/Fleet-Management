@@ -115,7 +115,7 @@ def setup_module():
         db.add_all(pumps)
         db.flush()
 
-        # Seed initial baseline full-tank entry for first vehicle at 45000 km
+        # Seed the first valid odometer entry for the first vehicle.
         baseline = FuelEntry(
             vehicle_id=vehicles[0].id,
             petrol_pump_id=pumps[0].id,
@@ -123,9 +123,8 @@ def setup_module():
             current_odometer=45000.0,
             previous_odometer=44000.0,
             fuel_litres=100.0,
-            is_full_tank=True,
             distance_km=1000.0,
-            mileage_kmpl=None,
+            mileage_kmpl=10.0,
             latitude=18.5204,
             longitude=73.8567,
             accuracy_m=10.0,
@@ -387,7 +386,6 @@ def test_fuel_entry_and_mileage_calculation():
         "petrol_pump_id": pump["id"],
         "current_odometer": 45600.0,
         "fuel_litres": 100.0,
-        "is_full_tank": True,
         "latitude": pump["latitude"] + 0.0001,  # ~11 meters away
         "longitude": pump["longitude"] + 0.0001,
         "accuracy_m": 10.0,
@@ -423,7 +421,6 @@ def test_fuel_entry_and_mileage_calculation():
         "petrol_pump_id": pump["id"],
         "current_odometer": 45500.0,  # Lower than 45600!
         "fuel_litres": 50.0,
-        "is_full_tank": True,
         "latitude": pump["latitude"] + 0.0001,
         "longitude": pump["longitude"] + 0.0001,
         "accuracy_m": 10.0,

@@ -77,7 +77,6 @@ def _request(cache_key: str, params: dict[str, str]):
             result = response.json()
         except ValueError as exc:
             raise GeocodingUnavailable("Nominatim returned invalid JSON.") from exc
-
         if len(_cache) >= CACHE_MAX_ITEMS:
             oldest_key = min(_cache, key=lambda key: _cache[key][0])
             _cache.pop(oldest_key, None)

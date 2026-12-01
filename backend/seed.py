@@ -105,44 +105,44 @@ def seed_database():
         # 3. Fleet vehicles
         # ------------------------------------------------------------------
         print("\n[3/4] Seeding Fleet Vehicles...")
-        vehicles_data = [
-            {"vehicle_number": "MH-12-AB-1001", "model": "Tata Prima 4028.S",   "initial_odometer": 45000.0},
-            {"vehicle_number": "MH-14-XY-2002", "model": "Ashok Leyland 3118",  "initial_odometer": 72500.0},
-            {"vehicle_number": "MH-46-TR-3003", "model": "BharatBenz 2823R",    "initial_odometer": 28900.0},
-        ]
-        for v in vehicles_data:
-            if not db.query(Vehicle).filter(Vehicle.vehicle_number == v["vehicle_number"]).first():
-                db.add(Vehicle(**v))
-                print(f"  + {v['vehicle_number']}  ({v['model']}, odometer: {v['initial_odometer']} km)")
-            else:
-                print(f"  ~ {v['vehicle_number']} already exists, skipped.")
+        # vehicles_data = [
+        #     {"vehicle_number": "MH-12-AB-1001", "model": "Tata Prima 4028.S",   "initial_odometer": 45000.0},
+        #     {"vehicle_number": "MH-14-XY-2002", "model": "Ashok Leyland 3118",  "initial_odometer": 72500.0},
+        #     {"vehicle_number": "MH-46-TR-3003", "model": "BharatBenz 2823R",    "initial_odometer": 28900.0},
+        # ]
+        # for v in vehicles_data:
+        #     if not db.query(Vehicle).filter(Vehicle.vehicle_number == v["vehicle_number"]).first():
+        #         db.add(Vehicle(**v))
+        #         print(f"  + {v['vehicle_number']}  ({v['model']}, odometer: {v['initial_odometer']} km)")
+        #     else:
+        #         print(f"  ~ {v['vehicle_number']} already exists, skipped.")
 
         # ------------------------------------------------------------------
         # 4. Authorized petrol pumps
         # ------------------------------------------------------------------
         print("\n[4/4] Seeding Authorized Petrol Pumps...")
-        pumps_data = [
-            {
-                "name": "Bharat Petroleum - Highway Hub",
-                "address": "NH-48, Near Expressway Toll, Pune",
-                "latitude": 18.5204,
-                "longitude": 73.8567,
-                "radius_meters": 150.0,
-            },
-            {
-                "name": "Indian Oil - Transporter Hub",
-                "address": "Transport Nagar, Nigdi, Pune",
-                "latitude": 18.6510,
-                "longitude": 73.7820,
-                "radius_meters": 100.0,
-            },
-        ]
-        for p in pumps_data:
-            if not db.query(PetrolPump).filter(PetrolPump.name == p["name"]).first():
-                db.add(PetrolPump(**p))
-                print(f"  + '{p['name']}' (radius: {p['radius_meters']} m)")
-            else:
-                print(f"  ~ '{p['name']}' already exists, skipped.")
+        # pumps_data = [
+        #     {
+        #         "name": "Bharat Petroleum - Highway Hub",
+        #         "address": "NH-48, Near Expressway Toll, Pune",
+        #         "latitude": 18.5204,
+        #         "longitude": 73.8567,
+        #         "radius_meters": 150.0,
+        #     },
+        #     {
+        #         "name": "Indian Oil - Transporter Hub",
+        #         "address": "Transport Nagar, Nigdi, Pune",
+        #         "latitude": 18.6510,
+        #         "longitude": 73.7820,
+        #         "radius_meters": 100.0,
+        #     },
+        # ]
+        # for p in pumps_data:
+        #     if not db.query(PetrolPump).filter(PetrolPump.name == p["name"]).first():
+        #         db.add(PetrolPump(**p))
+        #         print(f"  + '{p['name']}' (radius: {p['radius_meters']} m)")
+        #     else:
+        #         print(f"  ~ '{p['name']}' already exists, skipped.")
 
         db.commit()
         print("\n" + "=" * 60)

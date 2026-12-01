@@ -1,0 +1,30 @@
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Local photo storage
+backend/uploads/
+
+# Frontend
+node_modules/
+dist/
+
+# Temporary files
+*.zip
+*.bak
+.DS_Store

@@ -76,25 +76,6 @@ function PhotoCard({ photoType, label, photoUrl }) {
   );
 }
 
-function OcrStatus({ status }) {
-  const styles = {
-    MATCH: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    MISMATCH: 'bg-red-100 text-red-800 border-red-200',
-    UNREADABLE: 'bg-amber-100 text-amber-800 border-amber-200',
-  };
-  const normalized = status || 'PENDING';
-
-  return (
-    <span
-      className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${
-        styles[normalized] || 'bg-slate-100 text-slate-700 border-slate-200'
-      }`}
-    >
-      {normalized}
-    </span>
-  );
-}
-
 export default function OwnerFuelEntryDetailPage() {
   const { id } = useParams();
 
@@ -333,18 +314,12 @@ export default function OwnerFuelEntryDetailPage() {
           <h2 className="text-lg font-bold text-slate-900">Mileage &amp; Refill Details</h2>
           <span
             className={`rounded-md px-2.5 py-1 text-xs font-bold ${
-              entry.needs_manual_review
+              isPending
                 ? 'bg-amber-100 text-amber-800'
-                : entry.ocr_odometer_status || entry.ocr_fuel_status
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-slate-100 text-slate-600'
+                : 'bg-emerald-100 text-emerald-800'
             }`}
           >
-            {entry.needs_manual_review
-              ? 'Manual Review Recommended'
-              : entry.ocr_odometer_status || entry.ocr_fuel_status
-                ? 'OCR Verification Complete'
-                : 'OCR Results Unavailable'}
+            {isPending ? 'Owner verification required' : 'Owner reviewed'}
           </span>
         </div>
 
@@ -373,52 +348,18 @@ export default function OwnerFuelEntryDetailPage() {
               {formatNumber(entry.fuel_litres)} L
             </dd>
           </div>
-          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
-            <dt className="text-xs text-slate-500">Refill Type</dt>
-            <dd className="font-bold text-slate-900 mt-0.5">
-              {entry.is_full_tank ? 'Full Tank' : 'Partial Refill'}
-            </dd>
-          </div>
           <div className="rounded-xl bg-blue-50 border border-blue-100 p-3">
             <dt className="text-xs text-blue-700">Calculated Mileage</dt>
             <dd className="font-bold text-blue-950 mt-0.5">
-              {entry.mileage_kmpl != null ? `${formatNumber(entry.mileage_kmpl)} km/L` : '—'}
+              {entry.status === 'REJECTED'
+                ? 'Not applicable'
+                : entry.mileage_kmpl != null
+                  ? `${formatNumber(entry.mileage_kmpl)} km/L`
+                  : 'Unavailable'}
             </dd>
           </div>
         </dl>
 
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-            <dt className="text-xs text-slate-500">Odometer Photo OCR</dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-2">
-              <OcrStatus status={entry.ocr_odometer_status} />
-              <span className="font-semibold text-slate-900">
-                {entry.ocr_odometer_value != null
-                  ? `${formatNumber(entry.ocr_odometer_value)} km detected`
-                  : 'No readable value detected'}
-              </span>
-            </dd>
-          </div>
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-            <dt className="text-xs text-slate-500">Fuel Receipt OCR</dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-2">
-              <OcrStatus status={entry.ocr_fuel_status} />
-              <span className="font-semibold text-slate-900">
-                {entry.ocr_fuel_value != null
-                  ? `${formatNumber(entry.ocr_fuel_value)} L detected`
-                  : 'No readable value detected'}
-              </span>
-            </dd>
-          </div>
-        </dl>
-        {entry.ocr_notes && (
-          <AlertBanner
-            variant={entry.needs_manual_review ? 'warning' : 'success'}
-            title="OCR Verification Notes"
-          >
-            {entry.ocr_notes}
-          </AlertBanner>
-        )}
       </section>
 
       {/* Photos */}

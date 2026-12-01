@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form, Response
-from sqlalchemy import func
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +22,6 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.geofence import calculate_distance_m, verify_geofence
 from app.core.mileage import calculate_mileage, get_previous_valid_odometer
-from app.core.ocr import verify_image_reading
 from app.models import FuelEntry, Vehicle, PetrolPump, AuditLog, User, EntryPhoto, UploadedPhoto
 from app.routes.deps import get_current_user, get_current_operator, get_current_owner
 from app.schemas.fuel_entry import (
@@ -40,7 +39,6 @@ from app.services.storage import (
     StorageError,
     delete_image,
     get_viewable_url,
-    read_image,
     save_image,
     validate_image_bytes,
 )
@@ -94,47 +92,6 @@ def _extract_uploaded_photo_id(photo_in: EntryPhotoCreate) -> str:
         status_code=status.HTTP_400_BAD_REQUEST,
         detail="Photo reference is required.",
     )
-
-
-def _evaluate_entry_ocr(
-    photos_by_type: dict,
-    current_odometer: float,
-    fuel_litres: float,
-) -> dict:
-    """
-    Runs local Tesseract OCR on ODOMETER and RECEIPT photos and flags
-    mismatches or unreadable/ambiguous images for owner review.
-    """
-    def _check_one(photo: UploadedPhoto, manual_value: float, label: str) -> dict:
-        try:
-            image_bytes = read_image(photo.storage_reference, photo.storage_type)
-        except (PhotoNotFoundError, StorageError):
-            return {
-                "status": "UNREADABLE",
-                "matched": False,
-                "extracted_value": None,
-                "reason": f"{label} image unavailable for OCR",
-            }
-        return verify_image_reading(
-            image_bytes=image_bytes,
-            manual_value=manual_value,
-            field_label=label,
-        )
-
-    odo_result = _check_one(photos_by_type["ODOMETER"], current_odometer, "Odometer")
-    fuel_result = _check_one(photos_by_type["RECEIPT"], fuel_litres, "Fuel quantity")
-
-    reasons = [r for r in (odo_result.get("reason"), fuel_result.get("reason")) if r]
-    needs_manual_review = not (odo_result["matched"] and fuel_result["matched"])
-
-    return {
-        "ocr_odometer_status": odo_result["status"],
-        "ocr_odometer_value": odo_result["extracted_value"],
-        "ocr_fuel_status": fuel_result["status"],
-        "ocr_fuel_value": fuel_result["extracted_value"],
-        "needs_manual_review": needs_manual_review,
-        "ocr_notes": "; ".join(reasons) if reasons else None,
-    }
 
 
 @router.post(
@@ -327,7 +284,7 @@ def create_fuel_entry(
     2. Checks petrol pump exists and is active.
     3. Validates GPS coordinates against the authorized petrol pump geofence.
     4. Validates that current odometer > previous odometer.
-    5. Calculates distance and full-to-full mileage including intermediate partial refills.
+    5. Calculates distance and mileage for each fuel entry.
     6. Validates that all four uploaded photos exist, belong to the authenticated
        operator, match the required photo types, and have not already been used,
        with database-level protection against concurrent reuse.
@@ -411,16 +368,6 @@ def create_fuel_entry(
         pump.longitude,
     )
 
-    # 3. Retrieve previous odometer reading
-    previous_odometer = get_previous_valid_odometer(db, vehicle)
-
-    # 4. Strict Validation: Current odometer must be greater than previous
-    if entry_in.current_odometer <= previous_odometer:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid odometer reading! Current ({entry_in.current_odometer} km) must be greater than previous ({previous_odometer} km).",
-        )
-
     # 5. Resolve and lock uploaded photos in deterministic ID order to prevent race conditions
     resolved_items = [(p, _extract_uploaded_photo_id(p)) for p in entry_in.photos]
     resolved_ids = [item[1] for item in resolved_items]
@@ -467,60 +414,22 @@ def create_fuel_entry(
                 detail=f"Photo '{resolved_id}' has already been used in another fuel entry.",
             )
 
-    # 6. OCR Verification (flags mismatches or unreadable images for owner review)
-    photos_by_type = {
-        photo_in.photo_type: photo_map[resolved_id]
-        for photo_in, resolved_id in resolved_items
-    }
-    ocr_summary = _evaluate_entry_ocr(
-        photos_by_type=photos_by_type,
-        current_odometer=entry_in.current_odometer,
-        fuel_litres=entry_in.fuel_litres,
-    )
-
-    # 7. Mileage & Distance Computation
-    distance_km = round(entry_in.current_odometer - previous_odometer, 2)
-    mileage_kmpl = None
-
-    if entry_in.is_full_tank:
-        previous_full_entry = (
-            db.query(FuelEntry)
-            .filter(
-                FuelEntry.vehicle_id == vehicle.id,
-                FuelEntry.is_full_tank.is_(True),
-                FuelEntry.status != "REJECTED",
-            )
-            .order_by(FuelEntry.current_odometer.desc())
-            .first()
+    previous_odometer = get_previous_valid_odometer(db, vehicle)
+    if entry_in.current_odometer <= previous_odometer:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid odometer reading! Current ({entry_in.current_odometer} km) must be greater than previous ({previous_odometer} km).",
         )
 
-        if previous_full_entry:
-            if previous_full_entry.current_odometer >= entry_in.current_odometer:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid odometer reading! Current ({entry_in.current_odometer} km) must be greater than previous ({previous_full_entry.current_odometer} km).",
-                )
-            partial_fuel = (
-                db.query(func.sum(FuelEntry.fuel_litres))
-                .filter(
-                    FuelEntry.vehicle_id == vehicle.id,
-                    FuelEntry.is_full_tank.is_(False),
-                    FuelEntry.status != "REJECTED",
-                    FuelEntry.current_odometer > previous_full_entry.current_odometer,
-                    FuelEntry.current_odometer < entry_in.current_odometer,
-                )
-                .scalar()
-            ) or 0.0
+    # 6. Mileage & Distance Computation
+    distance_km = round(entry_in.current_odometer - previous_odometer, 2)
+    mileage_kmpl = calculate_mileage(
+        previous_odometer=previous_odometer,
+        current_odometer=entry_in.current_odometer,
+        current_fuel_litres=entry_in.fuel_litres,
+    )
 
-            mileage_kmpl = calculate_mileage(
-                previous_full_odometer=previous_full_entry.current_odometer,
-                current_odometer=entry_in.current_odometer,
-                current_fuel_litres=entry_in.fuel_litres,
-                partial_fuel_litres=partial_fuel,
-                is_full_tank=True,
-            )
-
-    # 8. Save Core Fuel Entry & atomically claim uploaded photos
+    # 7. Save Core Fuel Entry & atomically claim uploaded photos
     new_entry = FuelEntry(
         vehicle_id=vehicle.id,
         petrol_pump_id=pump.id,
@@ -528,7 +437,6 @@ def create_fuel_entry(
         current_odometer=entry_in.current_odometer,
         previous_odometer=previous_odometer,
         fuel_litres=entry_in.fuel_litres,
-        is_full_tank=entry_in.is_full_tank,
         distance_km=distance_km,
         mileage_kmpl=mileage_kmpl,
         latitude=entry_in.latitude,
@@ -536,12 +444,6 @@ def create_fuel_entry(
         accuracy_m=entry_in.accuracy_m,
         distance_from_pump_m=round(distance_from_pump, 2),
         is_location_verified=is_verified,
-        ocr_odometer_status=ocr_summary["ocr_odometer_status"],
-        ocr_odometer_value=ocr_summary["ocr_odometer_value"],
-        ocr_fuel_status=ocr_summary["ocr_fuel_status"],
-        ocr_fuel_value=ocr_summary["ocr_fuel_value"],
-        needs_manual_review=ocr_summary["needs_manual_review"],
-        ocr_notes=ocr_summary["ocr_notes"],
         status="PENDING",
     )
 
@@ -585,16 +487,11 @@ def create_fuel_entry(
 
         db.add_all(photos_to_add)
 
-        review_note = (
-            f" | OCR flagged for review: {ocr_summary['ocr_notes']}"
-            if ocr_summary["needs_manual_review"]
-            else " | OCR verified"
-        )
         log = AuditLog(
             fuel_entry_id=new_entry.id,
             action="CREATED",
             performed_by=current_user.id,
-            remarks=f"Fuel entry recorded by '{current_user.username}' for vehicle '{vehicle.vehicle_number}' with {len(photos_to_add)} photo(s){review_note}",
+            remarks=f"Fuel entry recorded by '{current_user.username}' for vehicle '{vehicle.vehicle_number}' with {len(photos_to_add)} photo(s); pending owner verification.",
         )
         db.add(log)
         db.commit()
@@ -772,36 +669,25 @@ def recalculate_vehicle_mileage(db: Session, vehicle_id: str):
         db.query(FuelEntry)
         .filter(
             FuelEntry.vehicle_id == vehicle_id,
-            FuelEntry.status != "REJECTED",
+            or_(
+                FuelEntry.status.is_(None),
+                FuelEntry.status != "REJECTED",
+            ),
         )
         .order_by(FuelEntry.current_odometer.asc())
         .all()
     )
 
     previous_odometer = vehicle.initial_odometer
-    previous_full_odometer = None
-    partial_fuel = 0.0
 
     for entry in entries:
         entry.previous_odometer = previous_odometer
         entry.distance_km = round(entry.current_odometer - previous_odometer, 2)
-        entry.mileage_kmpl = None
-
-        if entry.is_full_tank:
-            if previous_full_odometer is not None:
-                entry.mileage_kmpl = calculate_mileage(
-                    previous_full_odometer=previous_full_odometer,
-                    current_odometer=entry.current_odometer,
-                    current_fuel_litres=entry.fuel_litres,
-                    partial_fuel_litres=partial_fuel,
-                )
-
-            previous_full_odometer = entry.current_odometer
-            partial_fuel = 0.0
-
-        elif previous_full_odometer is not None:
-            partial_fuel += entry.fuel_litres
-
+        entry.mileage_kmpl = calculate_mileage(
+            previous_odometer=previous_odometer,
+            current_odometer=entry.current_odometer,
+            current_fuel_litres=entry.fuel_litres,
+        )
         previous_odometer = entry.current_odometer
 
 
@@ -848,7 +734,6 @@ def _format_entry_response(entry: FuelEntry, vehicle: Vehicle, pump: PetrolPump,
         "current_odometer": entry.current_odometer,
         "previous_odometer": entry.previous_odometer,
         "fuel_litres": entry.fuel_litres,
-        "is_full_tank": entry.is_full_tank,
         "distance_km": entry.distance_km,
         "mileage_kmpl": entry.mileage_kmpl,
         "photos": photos_data,

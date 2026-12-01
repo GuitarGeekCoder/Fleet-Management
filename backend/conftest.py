@@ -25,11 +25,15 @@ def private_s3_test_client(monkeypatch):
         def delete_object(self, **kwargs):
             objects.pop(kwargs["Key"], None)
 
-        def generate_presigned_url(self, ClientMethod, Params, ExpiresIn):
+        def generate_presigned_url(
+            self, ClientMethod, Params, ExpiresIn
+        ):
             return f"https://private-s3.test/{Params['Key']}?expires={ExpiresIn}"
 
     client = FakeS3()
+
     monkeypatch.setattr(settings, "S3_BUCKET_NAME", "test-bucket")
     monkeypatch.setattr(settings, "AWS_REGION", "us-east-1")
     monkeypatch.setattr(storage, "get_s3_client", lambda: client)
+
     return client

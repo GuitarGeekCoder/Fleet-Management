@@ -1,6 +1,6 @@
 # Vehicle Fuel & Mileage Tracking System
 
-A role-based fleet fuel monitoring, mileage calculation, GPS verification, OCR validation, and audit management system built with FastAPI and React.
+A role-based fleet fuel monitoring, mileage calculation, GPS verification, and audit management system built with FastAPI and React.
 
 Designed for fleet operators using tablets and fleet owners using mobile or web dashboards.
 
@@ -16,7 +16,7 @@ Designed for fleet operators using tablets and fleet owners using mobile or web 
 | Database | SQLite (Development), PostgreSQL (Production target) |
 | Database Migrations | Alembic |
 | Authentication | JWT, OAuth2, RBAC |
-| OCR | Tesseract, Pytesseract, Pillow |
+| Image Validation | Pillow |
 | Photo Storage | Private AWS S3 with authorized presigned URLs |
 | GPS | Browser Geolocation API, Haversine formula |
 | Maps | Leaflet, OpenStreetMap |
@@ -50,7 +50,7 @@ OpenStreetMap Nominatim provides free geocoding. Private AWS S3 must be configur
 - Register authorized petrol pumps.
 - View and filter fuel entries.
 - View securely stored photos.
-- Review GPS location and OCR verification results.
+- Review GPS location, submitted values and evidence photos.
 - Review distance and mileage calculations.
 - Approve or reject pending fuel entries.
 
@@ -88,21 +88,12 @@ Features:
 - Prevention of uploaded photo reuse after submission.
 - Dedicated uploaded_photos and entry_photos database tables.
 
-### OCR Verification
+### Owner Verification
 
-Local Tesseract OCR is used to extract numeric readings from odometer and receipt images.
-
-The extracted readings are compared against manually entered values.
-
-| OCR Status | Description |
-|---|---|
-| MATCH | Extracted reading matches the entered value |
-| MISMATCH | Extracted reading differs from the entered value |
-| UNREADABLE | Image cannot be reliably interpreted |
-
-Mismatched, unreadable or ambiguous readings are flagged for manual owner review.
-
-OCR does not automatically approve fuel entries.
+OCR is currently disabled in fuel-entry submission. Operators submit their entered
+odometer and fuel quantity along with four required evidence photos. Every entry
+remains pending until an owner reviews the details and photos and approves or
+rejects it. A rejection requires a reason.
 
 ### Automatic Distance and Mileage Calculation
 
@@ -110,27 +101,25 @@ Distance traveled:
 
 `Distance = Current Odometer - Previous Odometer`
 
-Full-tank mileage:
+Mileage for every entry:
 
-`Mileage = Distance Since Previous Full Refill / Total Fuel Added Since Previous Full Refill`
+`Mileage = (Current Odometer - Previous Valid Odometer) / Fuel Litres for This Entry`
 
-Partial refills are included in the next full-tank mileage calculation.
+The previous odometer is the latest non-rejected entry for the vehicle. The first
+entry uses the vehicle's registered initial odometer. If an entry is rejected,
+it is excluded from the odometer sequence and subsequent distances and mileage
+are recalculated.
 
 Example:
 
-| Entry | Odometer | Fuel | Refill Type |
-|---|---:|---:|---|
-| First | 45,000 km | 100 L | Full |
-| Second | 45,200 km | 20 L | Partial |
-| Third | 45,600 km | 80 L | Full |
+| Entry | Previous Odometer | Current Odometer | Fuel |
+|---|---:|---:|---:|
+| First | 44,000 km (initial) | 45,000 km | 50 L |
+| Second | 45,000 km | 45,200 km | 20 L |
 
-Distance = 600 km
+First entry mileage = (45,000 - 44,000) / 50 = **20 km/L**
 
-Total fuel consumed for calculation = 20 + 80 = 100 L
-
-Mileage = 600 / 100 = **6 km/L**
-
-The first full-tank entry establishes the mileage calculation baseline.
+Second entry mileage = (45,200 - 45,000) / 20 = **10 km/L**
 
 ### Data Validation and Security
 
@@ -146,13 +135,13 @@ The first full-tank entry establishes the mileage calculation baseline.
 - Concurrent submission protection.
 - Concurrent owner review protection.
 - Rejection reason required when rejecting an entry.
+- Rejected entries are excluded when determining the next odometer and mileage.
 
 ### Audit Logging
 
 Audit records track:
 
 - Fuel entry creation.
-- OCR verification remarks.
 - Owner approval.
 - Owner rejection.
 - Action timestamps and rejection reasons.
@@ -170,7 +159,8 @@ vehicle_management/
 │   │   │   ├── database.py
 │   │   │   ├── security.py
 │   │   │   ├── geofence.py
-│   │   │   └── ocr.py
+│   │   │   ├── mileage.py
+│   │   │   └── ocr.py (legacy; not run during fuel entry submission)
 │   │   ├── models/
 │   │   ├── routes/
 │   │   ├── schemas/
@@ -219,34 +209,8 @@ Install the following:
 - Python 3.12 or later, compatible with project dependencies.
 - Node.js 20 or later.
 - npm.
-- Tesseract OCR.
 - Git.
 - PostgreSQL (optional for local development).
-
-### Install Tesseract OCR
-
-macOS:
-
-```bash
-brew install tesseract
-```
-
-Ubuntu/Linux:
-
-```bash
-sudo apt update
-sudo apt install tesseract-ocr
-```
-
-Windows:
-
-Install Tesseract OCR and add its executable directory to the system PATH.
-
-Verify installation:
-
-```bash
-tesseract --version
-```
 
 ---
 
@@ -324,13 +288,16 @@ Verify the current database revision:
 alembic current
 ```
 
-Expected revision for the current integrated release:
+Expected revision for the current schema:
 
 ```text
-0005_ocr_verification_fields (head)
+0007_odometer_based_mileage (head)
 ```
 
-For existing databases, take a backup before applying migrations.
+For existing databases, take a backup before applying migrations. Revision 0007
+recalculates stored mileage and distances using each vehicle's initial odometer
+and non-rejected entries. It renames the old refill-type column to
+`legacy_is_full_tank` so historical values are preserved.
 
 ### Step 5: Seed Starter Data
 
@@ -425,7 +392,7 @@ The generated frontend build is available in the dist directory.
 4. Create an operator account.
 5. View submitted fuel entries.
 6. Review vehicle details, GPS location and captured photos.
-7. Review OCR verification and mileage results.
+7. Review entered odometer and fuel values and calculated mileage.
 8. Approve or reject the fuel entry.
 9. Provide a rejection reason when rejecting an entry.
 
@@ -441,9 +408,8 @@ The generated frontend build is available in the dist directory.
 8. Capture separate live photos of the fuel dispenser display and printed receipt.
 9. Enter the current odometer reading.
 10. Enter fuel quantity in litres.
-11. Select full or partial refill.
-12. Submit the fuel entry.
-13. View submission status in fuel entry history.
+11. Submit the fuel entry.
+12. View submission status, distance and mileage in fuel entry history.
 
 ### Backend Processing
 
@@ -453,10 +419,9 @@ The generated frontend build is available in the dist directory.
 4. Validate vehicle and petrol pump.
 5. Validate uploaded photos and ownership.
 6. Validate odometer and fuel quantity.
-7. Perform OCR verification.
-8. Calculate distance and mileage where applicable.
-9. Store the fuel entry with PENDING status.
-10. Record the audit information.
+7. Calculate distance and mileage using the previous valid odometer and current fuel litres.
+8. Store the fuel entry with PENDING status.
+9. Record the audit information.
 
 ---
 
@@ -516,10 +481,91 @@ The GPS verification token must also be included in the final fuel entry submiss
 | users | Owner and operator accounts |
 | vehicles | Registered fleet vehicles |
 | petrol_pumps | Authorized pump locations |
-| fuel_entries | Fuel transactions, GPS, OCR and mileage information |
+| fuel_entries | Fuel transactions, GPS, readings, distance, mileage and review status |
 | uploaded_photos | Secure uploaded photo metadata and ownership |
 | entry_photos | Photos associated with fuel entries |
 | audit_logs | Entry creation and verification audit records |
+
+### Entity Relationship Diagram
+
+```mermaid
+erDiagram
+    USERS {
+        string id PK
+        string username UK
+        string password_hash
+        string role
+        boolean is_active
+    }
+    VEHICLES {
+        string id PK
+        string vehicle_number UK
+        float initial_odometer
+        boolean is_active
+    }
+    PETROL_PUMPS {
+        string id PK
+        string name
+        float latitude
+        float longitude
+        float radius_meters
+        boolean is_active
+    }
+    FUEL_ENTRIES {
+        string id PK
+        string vehicle_id FK
+        string petrol_pump_id FK
+        string operator_id FK
+        string reviewed_by FK
+        float current_odometer
+        float previous_odometer
+        float fuel_litres
+        float distance_km
+        float mileage_kmpl
+        string status
+    }
+    UPLOADED_PHOTOS {
+        string id PK
+        string uploader_id FK
+        string petrol_pump_id FK
+        string fuel_entry_id FK
+        string photo_type
+        string storage_reference UK
+        boolean is_used
+    }
+    ENTRY_PHOTOS {
+        string id PK
+        string fuel_entry_id FK
+        string uploaded_photo_id FK, UK
+        string photo_type
+        string photo_url
+    }
+    AUDIT_LOGS {
+        string id PK
+        string fuel_entry_id FK
+        string performed_by FK
+        string action
+        string remarks
+    }
+
+    VEHICLES ||--o{ FUEL_ENTRIES : fuels
+    PETROL_PUMPS ||--o{ FUEL_ENTRIES : serves
+    USERS ||--o{ FUEL_ENTRIES : submits
+    USERS o|--o{ FUEL_ENTRIES : reviews
+    USERS ||--o{ UPLOADED_PHOTOS : uploads
+    PETROL_PUMPS o|--o{ UPLOADED_PHOTOS : binds
+    FUEL_ENTRIES o|--o{ UPLOADED_PHOTOS : consumes
+    FUEL_ENTRIES ||--o{ ENTRY_PHOTOS : includes
+    UPLOADED_PHOTOS o|--o| ENTRY_PHOTOS : attached_as
+    FUEL_ENTRIES ||--o{ AUDIT_LOGS : records
+    USERS ||--o{ AUDIT_LOGS : performs
+```
+
+Uploaded photos are stored before attachment; `uploaded_photos.fuel_entry_id` is
+nullable until a fuel entry consumes the upload. An `entry_photos` row links the
+upload to the entry and is unique per uploaded photo. The retired refill flag is
+kept in `fuel_entries.legacy_is_full_tank` for historical reference; it is not
+part of the current API.
 
 ### Database Migrations
 
@@ -531,6 +577,7 @@ The GPS verification token must also be included in the final fuel entry submiss
 | 0004 | Photo and petrol pump binding |
 | 0005 | OCR verification fields |
 | 0006 | Default new photo records to S3 |
+| 0007 | Backfill odometer-based mileage and preserve the retired refill flag |
 
 Always use Alembic to upgrade an existing database when the schema changes.
 
@@ -592,26 +639,13 @@ Test coverage includes:
 - GPS token security.
 - Secure photo upload and retrieval.
 - Photo ownership and reuse prevention.
-- OCR verification.
 - Mileage calculation.
+- First-entry mileage using the vehicle's initial odometer.
+- Mileage recalculation after an entry is rejected.
 - Fuel entry submission.
 - Owner approval and rejection.
 - Concurrent submissions and reviews.
 - Database migrations.
-
-### Latest Reported Test Results
-
-| Verification | Result |
-|---|---|
-| Backend automated tests | 140 passed |
-| Skipped tests | 1 |
-| Frontend production build | Passed |
-| Local SQLite OCR migration | Applied successfully |
-| Backend and frontend Git integration | Verified |
-
-The live PostgreSQL migration test was skipped because a dedicated PostgreSQL test database was not configured.
-
-Manual end-to-end testing is still required.
 
 ---
 
@@ -632,9 +666,8 @@ Manual end-to-end testing is still required.
 - Fuel entry submission.
 - Invalid and decreasing odometer validation.
 - Duplicate submission prevention.
-- OCR matching and mismatching values.
-- Unreadable OCR images.
-- Full and partial refill mileage calculation.
+- Mileage calculation for the initial and subsequent entries.
+- Mileage recalculation after an owner rejects an entry.
 - Owner photo viewing.
 - Owner approval and rejection.
 - Rejection reason validation.
@@ -650,15 +683,9 @@ Confirm that the backend is running on port 8000 and that the frontend API URL i
 
 Check the backend terminal for API errors.
 
-### Missing OCR Database Columns
+### Database Schema or Migration Errors
 
-If an error such as the following occurs:
-
-```text
-no such column: fuel_entries.ocr_odometer_status
-```
-
-Back up the database and apply the pending migrations:
+Back up the database and apply pending migrations:
 
 ```bash
 alembic upgrade head
@@ -672,16 +699,6 @@ Restart the backend afterward.
 - Use localhost for local development.
 - Use HTTPS for deployment or testing from another device.
 - Ensure the device supports camera and location access.
-
-### OCR Not Working
-
-Verify that Tesseract is installed:
-
-```bash
-tesseract --version
-```
-
-Use clear images with readable numeric values and adequate lighting.
 
 ### Frontend Dependency Issues
 
@@ -704,7 +721,7 @@ npm run build
 - Maintain regular database and photo backups.
 - Browser GPS and camera restrictions reduce misuse but cannot completely prevent device-level spoofing.
 - GPS verification tokens are time-limited and bound to the user and pump; they are not single-use tokens.
-- OCR results are advisory and require owner review when uncertain.
+- Fuel-entry values and evidence photos must be reviewed by an owner before approval.
 - Complete live PostgreSQL verification and manual end-to-end testing before production deployment.
 
 ---
@@ -713,14 +730,9 @@ npm run build
 
 | Branch | Purpose |
 |---|---|
-| main | Stable release branch |
-| feature/fuel-entry-validation | Backend implementation |
-| feature/frontend-integration | Frontend implementation |
-| feature/full-integration | Combined backend and frontend |
+| main | Integrated backend and frontend |
 
-The active development and testing branch is feature/full-integration.
-
-All new changes should be reviewed and tested before merging into main.
+The current working branch is `main`.
 
 ---
 
@@ -733,6 +745,5 @@ Current remaining activities:
 - Complete manual functional testing.
 - Verify live PostgreSQL migrations and concurrency.
 - Resolve reported bugs.
-- Validate OCR using real vehicle and fuel receipt images.
 - Complete production configuration.
 - Final review and merge into main.

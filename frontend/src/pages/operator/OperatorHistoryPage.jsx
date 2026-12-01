@@ -103,7 +103,7 @@ export default function OperatorHistoryPage() {
                 <div>
                   <p className="text-xs text-slate-500">Fuel Filled</p>
                   <p className="font-semibold text-slate-900">
-                    {formatNumber(entry.fuel_litres)} L ({entry.is_full_tank ? 'Full' : 'Partial'})
+                    {formatNumber(entry.fuel_litres)} L
                   </p>
                 </div>
                 <div>

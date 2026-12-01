@@ -69,7 +69,6 @@ export default function OperatorDashboardPage() {
 
   const [currentOdometer, setCurrentOdometer] = useState('');
   const [fuelLitres, setFuelLitres] = useState('');
-  const [isFullTank, setIsFullTank] = useState(true);
 
   const [formError, setFormError] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -329,7 +328,6 @@ export default function OperatorDashboardPage() {
         gps_verification_token: locationVerification.gps_verification_token,
         current_odometer: Number(currentOdometer),
         fuel_litres: Number(fuelLitres),
-        is_full_tank: Boolean(isFullTank),
         latitude: freshCoords.latitude,
         longitude: freshCoords.longitude,
         accuracy_m: freshCoords.accuracy_m,
@@ -340,7 +338,15 @@ export default function OperatorDashboardPage() {
       setSubmittedEntry(created);
       loadMasterData();
     } catch (err) {
-      const message = extractApiError(err, err.message || 'Failed to submit fuel entry.');
+      const detail = err.response?.data?.detail;
+
+      const message =
+          typeof detail === 'string'
+            ? detail
+            : extractApiError(
+                err,
+                err.message || 'Failed to submit fuel entry.'
+              );
       if (err.response?.status === 403 && /invalid or expired gps verification/i.test(message)) {
         setLocationVerification(null);
         setLocationVerifyError('Your GPS verification token expired. Verify your live location again.');
@@ -365,7 +371,6 @@ export default function OperatorDashboardPage() {
     resetLocation();
     setCurrentOdometer('');
     setFuelLitres('');
-    setIsFullTank(true);
     setFormError('');
     setSubmitError('');
     setSubmittedEntry(null);
@@ -409,13 +414,21 @@ export default function OperatorDashboardPage() {
           <div>
             <dt className="text-slate-500">Fuel Filled</dt>
             <dd className="font-semibold text-slate-900">
-              {formatNumber(submittedEntry.fuel_litres)} L ({submittedEntry.is_full_tank ? 'Full Tank' : 'Partial'})
+              {formatNumber(submittedEntry.fuel_litres)} L
             </dd>
           </div>
           <div>
             <dt className="text-slate-500">Distance Travelled</dt>
             <dd className="font-semibold text-slate-900">
               {submittedEntry.distance_km != null ? `${formatNumber(submittedEntry.distance_km)} km` : '—'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-slate-500">Calculated Mileage</dt>
+            <dd className="font-semibold text-slate-900">
+              {submittedEntry.mileage_kmpl != null
+                ? `${formatNumber(submittedEntry.mileage_kmpl)} km/L`
+                : '—'}
             </dd>
           </div>
           <div>
@@ -745,35 +758,6 @@ export default function OperatorDashboardPage() {
           </div>
         </div>
 
-        <div>
-          <span className="block text-sm font-semibold text-slate-700 mb-2">
-            Refill Type
-          </span>
-          <div className="grid grid-cols-2 gap-3 max-w-md">
-            <button
-              type="button"
-              onClick={() => setIsFullTank(true)}
-              className={`rounded-xl border-2 px-4 py-3.5 text-base font-bold transition-colors ${
-                isFullTank
-                  ? 'border-blue-600 bg-blue-50 text-blue-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-            >
-              Full Tank
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFullTank(false)}
-              className={`rounded-xl border-2 px-4 py-3.5 text-base font-bold transition-colors ${
-                !isFullTank
-                  ? 'border-blue-600 bg-blue-50 text-blue-800'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-              }`}
-            >
-              Partial Refill
-            </button>
-          </div>
-        </div>
       </section>
 
       {/* Step 6: Submit Fuel Entry */}

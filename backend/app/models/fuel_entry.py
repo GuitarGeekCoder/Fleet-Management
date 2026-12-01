@@ -27,7 +27,6 @@ class FuelEntry(Base):
     current_odometer = Column(Float, nullable=False)
     previous_odometer = Column(Float, nullable=False, default=0.0)
     fuel_litres = Column(Float, nullable=False)
-    is_full_tank = Column(Boolean, default=True, nullable=False)
 
     # Calculated Performance Metrics
     distance_km = Column(Float, nullable=True)   # current_odometer - previous_odometer

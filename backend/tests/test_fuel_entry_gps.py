@@ -195,7 +195,6 @@ def test_fuel_entry_gps_validation(test_client):
         ),
         "current_odometer": 1100,
         "fuel_litres": 20,
-        "is_full_tank": True,
         "photos": seed_three_photos(
             TestingSession, operator_id, pump_id
         ),
@@ -238,6 +237,20 @@ def test_fuel_entry_gps_validation(test_client):
 
     assert response.status_code == 403, response.text
 
+    # The removed refill-type field is no longer accepted by the API.
+    response = client.post(
+        "/api/fuel-entries/",
+        json={
+            **payload,
+            "is_full_tank": True,
+            "latitude": 23.2599,
+            "longitude": 77.4126,
+            "accuracy_m": 10,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 422, response.text
+
     # Rejected requests must not create records.
     with TestingSession() as db:
         assert db.query(FuelEntry).count() == 0
@@ -258,6 +271,7 @@ def test_fuel_entry_gps_validation(test_client):
 
     data = response.json()
 
+    assert "is_full_tank" not in data
     assert data["is_location_verified"] is True
     assert data["distance_from_pump_m"] == 0.0
 
@@ -397,16 +411,16 @@ def test_full_to_full_mileage(test_client):
         "accuracy_m": 10,
     }
 
-    # Odometer, litres, full tank, expected mileage.
+    # Odometer, litres, expected mileage.
     scenarios = [
-        (45000, 50, True, None),
-        (45200, 20, False, None),
-        (45400, 30, False, None),
-        (45600, 50, True, 6.0),
-        (46200, 100, True, 6.0),
+        (45000, 50, 20.0),
+        (45200, 20, 10.0),
+        (45400, 30, 6.67),
+        (45600, 50, 4.0),
+        (46200, 100, 6.0),
     ]
 
-    for odometer, litres, full_tank, expected in scenarios:
+    for odometer, litres, expected in scenarios:
         response = client.post(
             "/api/fuel-entries/",
             headers=headers,
@@ -414,7 +428,6 @@ def test_full_to_full_mileage(test_client):
                 **payload,
                 "current_odometer": odometer,
                 "fuel_litres": litres,
-                "is_full_tank": full_tank,
                 "photos": seed_three_photos(
                     TestingSession, operator_id, pump_id
                 ),
@@ -435,7 +448,6 @@ def test_full_to_full_mileage(test_client):
             **payload,
             "current_odometer": 46200,
             "fuel_litres": 100,
-            "is_full_tank": True,
             "photos": seed_three_photos(
                 TestingSession, operator_id, pump_id
             ),
@@ -515,10 +527,10 @@ def test_owner_review_and_mileage(test_client):
     entry_ids = []
 
     # Create three fuel entries.
-    for odometer, litres, full_tank in [
-        (45000, 50, True),
-        (45200, 20, False),
-        (45600, 80, True),
+    for odometer, litres in [
+        (45000, 50),
+        (45200, 20),
+        (45600, 80),
     ]:
         response = client.post(
             "/api/fuel-entries/",
@@ -527,7 +539,6 @@ def test_owner_review_and_mileage(test_client):
                 **payload,
                 "current_odometer": odometer,
                 "fuel_litres": litres,
-                "is_full_tank": full_tank,
                 "photos": seed_three_photos(
                     TestingSession, operator_id, pump_id
                 ),
@@ -538,7 +549,7 @@ def test_owner_review_and_mileage(test_client):
 
         entry_ids.append(response.json()["id"])
 
-    assert response.json()["mileage_kmpl"] == 6.0
+    assert response.json()["mileage_kmpl"] == 5.0
 
     review_url = (
         f"/api/fuel-entries/{entry_ids[1]}/verify"

@@ -119,7 +119,6 @@ def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env):
                 "gps_verification_token": token,
                 "current_odometer": 10500.0,
                 "fuel_litres": 50.0,
-                "is_full_tank": True,
                 "latitude": 18.5204,
                 "longitude": 73.8567,
                 "accuracy_m": 10.0,
@@ -139,10 +138,10 @@ def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env):
         assert db.query(FuelEntry).count() == 1
 
 
-def test_previous_odometer_partial_refills_and_rejection_recalculate_mileage(concurrent_env):
+def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env):
     client, TestingSession, op_headers, owner_headers = concurrent_env
 
-    def submit(odometer, litres, full_tank):
+    def submit(odometer, litres):
         gps_token, photos = _upload_photo_set(client, op_headers)
         response = client.post(
             "/api/fuel-entries/",
@@ -153,7 +152,6 @@ def test_previous_odometer_partial_refills_and_rejection_recalculate_mileage(con
                 "gps_verification_token": gps_token,
                 "current_odometer": odometer,
                 "fuel_litres": litres,
-                "is_full_tank": full_tank,
                 "latitude": 18.5204,
                 "longitude": 73.8567,
                 "accuracy_m": 10.0,
@@ -163,13 +161,15 @@ def test_previous_odometer_partial_refills_and_rejection_recalculate_mileage(con
         assert response.status_code == 201, response.text
         return response.json()
 
-    first_full = submit(10500.0, 50.0, True)
-    partial = submit(10600.0, 10.0, False)
-    second_full = submit(10800.0, 40.0, True)
-    assert partial["mileage_kmpl"] is None
-    assert second_full["previous_odometer"] == 10600.0
-    assert second_full["distance_km"] == 200.0
-    assert second_full["mileage_kmpl"] == 6.0
+    first_entry = submit(10500.0, 50.0)
+    second_entry = submit(10600.0, 10.0)
+    third_entry = submit(10800.0, 40.0)
+    assert first_entry["previous_odometer"] == 10000.0
+    assert first_entry["mileage_kmpl"] == 10.0
+    assert second_entry["mileage_kmpl"] == 10.0
+    assert third_entry["mileage_kmpl"] == 5.0
+    assert third_entry["previous_odometer"] == 10600.0
+    assert third_entry["distance_km"] == 200.0
 
     previous = client.get(
         "/api/vehicles/conc-veh/previous-odometer", headers=op_headers
@@ -178,18 +178,18 @@ def test_previous_odometer_partial_refills_and_rejection_recalculate_mileage(con
     assert previous.json()["previous_odometer"] == 10800.0
 
     rejected = client.patch(
-        f"/api/fuel-entries/{partial['id']}/verify",
+        f"/api/fuel-entries/{second_entry['id']}/verify",
         headers=owner_headers,
         json={"status": "REJECTED", "rejection_reason": "Incorrect fuel record"},
     )
     assert rejected.status_code == 200, rejected.text
 
     with TestingSession() as db:
-        recalculated = db.query(FuelEntry).filter(FuelEntry.id == second_full["id"]).one()
+        recalculated = db.query(FuelEntry).filter(FuelEntry.id == third_entry["id"]).one()
         assert recalculated.previous_odometer == 10500.0
         assert recalculated.distance_km == 300.0
         assert recalculated.mileage_kmpl == 7.5
-        assert db.query(FuelEntry).filter(FuelEntry.id == first_full["id"]).one().status == "PENDING"
+        assert db.query(FuelEntry).filter(FuelEntry.id == first_entry["id"]).one().status == "PENDING"
 
     latest = client.get(
         "/api/vehicles/conc-veh/previous-odometer", headers=op_headers
@@ -211,7 +211,6 @@ def test_concurrent_owner_verification_only_succeeds_once(concurrent_env):
             "gps_verification_token": gps_token,
             "current_odometer": 10500.0,
             "fuel_litres": 50.0,
-            "is_full_tank": True,
             "latitude": 18.5204,
             "longitude": 73.8567,
             "accuracy_m": 10.0,
@@ -277,6 +276,36 @@ class TestAlembicMigrations:
                     "'legacy.jpg', 'image/jpeg', 10, 0, '2026-01-01 00:00:00')"
                 )
             )
+            connection.execute(
+                text(
+                    "INSERT INTO vehicles "
+                    "(id, vehicle_number, initial_odometer, is_active) "
+                    "VALUES ('legacy-vehicle', 'LEGACY-001', 1000, 1)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO petrol_pumps "
+                    "(id, name, latitude, longitude, radius_meters, is_active) "
+                    "VALUES ('legacy-pump', 'Legacy Pump', 18.5, 73.8, 100, 1)"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO fuel_entries "
+                    "(id, vehicle_id, petrol_pump_id, operator_id, current_odometer, "
+                    "previous_odometer, fuel_litres, is_full_tank, distance_km, "
+                    "mileage_kmpl, status, created_at) VALUES "
+                    "('legacy-entry-1', 'legacy-vehicle', 'legacy-pump', 'legacy-owner', "
+                    "1100, 1000, 10, 1, 100, 99, 'APPROVED', '2026-01-02 00:00:00'), "
+                    "('legacy-entry-2', 'legacy-vehicle', 'legacy-pump', 'legacy-owner', "
+                    "1200, 1100, 20, 0, 100, NULL, 'PENDING', '2026-01-03 00:00:00'), "
+                    "('legacy-entry-rejected', 'legacy-vehicle', 'legacy-pump', 'legacy-owner', "
+                    "1250, 1200, 10, 1, 50, 5, 'REJECTED', '2026-01-04 00:00:00'), "
+                    "('legacy-entry-3', 'legacy-vehicle', 'legacy-pump', 'legacy-owner', "
+                    "1400, 1250, 20, 0, 150, NULL, 'APPROVED', '2026-01-05 00:00:00')"
+                )
+            )
         engine.dispose()
 
         command.upgrade(cfg, "head")
@@ -294,6 +323,8 @@ class TestAlembicMigrations:
             "needs_manual_review",
             "ocr_notes",
         } <= fuel_cols
+        assert "is_full_tank" not in fuel_cols
+        assert "legacy_is_full_tank" in fuel_cols
 
         uploaded_cols = {col["name"] for col in inspector.get_columns("uploaded_photos")}
         assert {"id", "uploader_id", "petrol_pump_id", "photo_type", "storage_reference", "is_used"} <= uploaded_cols
@@ -310,6 +341,28 @@ class TestAlembicMigrations:
                     "WHERE id = 'legacy-photo'"
                 )
             ).scalar_one() == "local"
+            legacy_entries = connection.execute(
+                text(
+                    "SELECT id, previous_odometer, distance_km, mileage_kmpl, "
+                    "legacy_is_full_tank FROM fuel_entries "
+                    "ORDER BY current_odometer"
+                )
+            ).mappings().all()
+            assert [
+                (
+                    row["previous_odometer"],
+                    row["distance_km"],
+                    row["mileage_kmpl"],
+                )
+                for row in legacy_entries
+            ] == [
+                (1000.0, 100.0, 10.0),
+                (1100.0, 100.0, 5.0),
+                (1200.0, 50.0, None),
+                (1200.0, 200.0, 10.0),
+            ]
+            assert legacy_entries[0]["legacy_is_full_tank"] == 1
+            assert legacy_entries[1]["legacy_is_full_tank"] == 0
         engine.dispose()
 
         command.downgrade(cfg, "base")
@@ -331,6 +384,7 @@ class TestAlembicMigrations:
         assert "uq_petrol_pumps_name_ci" in captured
         assert "needs_manual_review" in captured
         assert "petrol_pump_id" in captured
+        assert "legacy_is_full_tank" in captured
 
     def test_live_postgresql_migrations_when_configured(self, monkeypatch):
         pg_url = os.getenv("POSTGRES_TEST_DATABASE_URL")

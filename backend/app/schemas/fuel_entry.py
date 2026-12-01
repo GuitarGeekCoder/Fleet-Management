@@ -102,9 +102,6 @@ class FuelEntryCreate(BaseModel):
     fuel_litres: float = Field(
         ..., gt=0, allow_inf_nan=False, description="Fuel filled in litres"
     )
-    is_full_tank: bool = Field(
-        default=True, description="True if filled to full tank"
-    )
 
     # List of attached photos (stored in entry_photos table)
     photos: List[EntryPhotoCreate] = Field(
@@ -200,7 +197,6 @@ class FuelEntryResponse(BaseModel):
     current_odometer: float
     previous_odometer: float
     fuel_litres: float
-    is_full_tank: bool
 
     distance_km: Optional[float] = None
     mileage_kmpl: Optional[float] = None

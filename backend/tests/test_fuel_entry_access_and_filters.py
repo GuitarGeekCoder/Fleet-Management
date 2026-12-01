@@ -187,7 +187,6 @@ def test_operator_access_restrictions(isolated_client):
             current_odometer=1000.0,
             previous_odometer=1000.0,
             fuel_litres=50.0,
-            is_full_tank=True,
             status="APPROVED",
         )
 
@@ -198,7 +197,6 @@ def test_operator_access_restrictions(isolated_client):
             current_odometer=2000.0,
             previous_odometer=2000.0,
             fuel_litres=50.0,
-            is_full_tank=True,
             status="APPROVED",
         )
 
@@ -236,7 +234,6 @@ def test_operator_access_restrictions(isolated_client):
             "gps_verification_token": op1_gps_token,
             "current_odometer": 1500.0,
             "fuel_litres": 50.0,
-            "is_full_tank": True,
             "latitude": 18.5001,
             "longitude": 73.8001,
             "accuracy_m": 10.0,
@@ -263,7 +260,6 @@ def test_operator_access_restrictions(isolated_client):
             "gps_verification_token": op2_gps_token,
             "current_odometer": 2500.0,
             "fuel_litres": 60.0,
-            "is_full_tank": True,
             "latitude": 18.5001,
             "longitude": 73.8001,
             "accuracy_m": 10.0,
@@ -426,7 +422,6 @@ def test_dashboard_filters(isolated_client):
             current_odometer=1200.0,
             previous_odometer=1000.0,
             fuel_litres=25.0,
-            is_full_tank=True,
             status="APPROVED",
             created_at=t0,
         )
@@ -438,7 +433,6 @@ def test_dashboard_filters(isolated_client):
             current_odometer=1400.0,
             previous_odometer=1200.0,
             fuel_litres=30.0,
-            is_full_tank=False,
             status="PENDING",
             created_at=t1,
         )
@@ -450,7 +444,6 @@ def test_dashboard_filters(isolated_client):
             current_odometer=2300.0,
             previous_odometer=2000.0,
             fuel_litres=40.0,
-            is_full_tank=True,
             status="REJECTED",
             rejection_reason="Bad photo",
             created_at=t2,
@@ -584,7 +577,6 @@ def test_schema_validations_over_http(isolated_client):
         "gps_verification_token": gps_token,
         "current_odometer": 1200.0,
         "fuel_litres": 30.0,
-        "is_full_tank": True,
         "latitude": 18.5,
         "longitude": 73.8,
         "accuracy_m": 10.0,

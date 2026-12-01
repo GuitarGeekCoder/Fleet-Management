@@ -71,4 +71,43 @@ def test_non_finite_reading():
 
 
 def test_invalid_tolerance():
-    assert verify_reading("25.50", 25.50, -1) is False    
+    assert verify_reading("25.50", 25.50, -1) is False
+
+
+def test_confused_numeric_characters_are_not_substituted():
+    assert verify_reading("ODO 45O00 KM", 45000) is False
+    assert verify_reading("ODO 45600 KM 4560I KM", 45600) is False
+
+
+def test_confused_plate_digit_is_unreadable(monkeypatch):
+    from app.core import ocr
+
+    monkeypatch.setattr(
+        ocr,
+        "extract_text_from_bytes",
+        lambda _image: "MP12H0497 MP12H04O7",
+    )
+
+    result = ocr.verify_vehicle_plate(b"image", "MP-12-H-0497")
+
+    assert result["status"] == "UNREADABLE"
+    assert result["matched"] is False
+
+
+def test_confused_numeric_field_is_unreadable(monkeypatch):
+    from app.core import ocr
+
+    monkeypatch.setattr(
+        ocr,
+        "extract_text_from_bytes",
+        lambda _image: "VOLUME 25.5O L",
+    )
+
+    result = ocr.verify_image_reading(
+        b"image",
+        25.5,
+        field_label="Receipt fuel quantity",
+    )
+
+    assert result["status"] == "UNREADABLE"
+    assert result["matched"] is False
