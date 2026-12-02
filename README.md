@@ -71,7 +71,7 @@ Four mandatory live-camera photos are required:
 
 | Photo Type | Description |
 |---|---|
-| PLATE | Vehicle registration plate |
+| FUEL_TANK | Vehicle fuel filler area where petrol or diesel is added |
 | ODOMETER | Vehicle dashboard odometer |
 | PUMP_DISPLAY | Fuel dispenser display |
 | RECEIPT | Printed fuel receipt |
@@ -88,15 +88,18 @@ Features:
 - Prevention of uploaded photo reuse after submission.
 - Dedicated uploaded_photos and entry_photos database tables.
 
+New submissions use `FUEL_TANK` in place of `PLATE`. Existing entries with a
+`PLATE` photo remain available as legacy evidence.
+
 ### Owner Verification
 
-Gemini 3.1 Flash Lite extracts the vehicle plate, cumulative odometer, pump volume
-and total amount, and receipt volume and total amount from the four photos in one
-request. The plate must match the selected vehicle, and receipt volume and amount
-must match the pump display. Unclear or inconsistent readings are rejected; entry
-values are never typed manually. Every successful entry remains pending until an
-owner reviews the details and photos and approves or rejects it. A rejection
-requires a reason.
+Gemini 3.1 Flash Lite extracts the cumulative odometer, pump volume and total
+amount, and receipt volume and total amount from the four photos in one request.
+The fuel-tank photo is supporting evidence; vehicle plate reading and matching are
+not performed. Receipt volume and amount must match the pump display. Unclear or
+inconsistent readings are rejected; entry values are never typed manually. Every
+successful entry remains pending until an owner reviews the details and photos
+and approves or rejects it. A rejection requires a reason.
 
 ### Automatic Distance and Mileage Calculation
 
@@ -417,7 +420,7 @@ exists; it does not display the registered initial odometer.
 3. Select an authorized petrol pump.
 4. Allow browser location access.
 5. Verify the current GPS location.
-6. Capture the license plate photo.
+6. Capture the vehicle fuel-tank/filler-area photo.
 7. Capture the odometer photo.
 8. Capture separate live photos of the fuel dispenser display and printed receipt.
 9. Submit the photos for automatic reading and cross-checking.
@@ -430,8 +433,8 @@ exists; it does not display the registered initial odometer.
 3. Revalidate the submitted GPS coordinates.
 4. Validate vehicle and petrol pump.
 5. Validate uploaded photos and ownership.
-6. Extract readings from the images with Gemini and validate the plate, odometer, pump display
-   and receipt.
+6. Extract odometer and fuel readings from the images with Gemini, then cross-check the pump
+   display against the receipt.
 7. Calculate distance and mileage using the previous valid odometer and extracted fuel volume.
 8. Store the fuel entry with PENDING status and extracted total amount.
 9. Record the audit information.
@@ -543,7 +546,7 @@ erDiagram
         string uploader_id FK
         string petrol_pump_id FK
         string fuel_entry_id FK
-        string photo_type
+        string photo_type "FUEL_TANK, ODOMETER, PUMP_DISPLAY, RECEIPT; PLATE legacy"
         string storage_reference UK
         boolean is_used
     }
@@ -551,7 +554,7 @@ erDiagram
         string id PK
         string fuel_entry_id FK
         string uploaded_photo_id FK, UK
-        string photo_type
+        string photo_type "FUEL_TANK, ODOMETER, PUMP_DISPLAY, RECEIPT; PLATE legacy"
         string photo_url
     }
     AUDIT_LOGS {
@@ -710,6 +713,18 @@ make stylecheck
 Confirm that the backend is running on port 8000 and that the frontend API URL is configured correctly.
 
 Check the backend terminal for API errors.
+
+### Gemini Image Reading Returns 502
+
+Successful `POST /api/fuel-entries/upload-photo` responses confirm that the photos were uploaded;
+Gemini processes them later when `POST /api/fuel-entries/` is submitted. A 502 from the latter
+means the backend could not complete the Gemini reading request. The status alone does not identify
+the cause, since some upstream Gemini errors are returned with a generic message.
+
+Check that `GEMINI_API_KEY` in `backend/.env` is valid and enabled for the Gemini API, that
+`GEMINI_MODEL` names a model available to that key (default: `gemini-3.1-flash-lite`), and that
+the associated Google project has available quota. Also check backend internet access and the
+response body's `detail` for timeout or connection messages. Never share or commit the API key.
 
 ### Database Schema or Migration Errors
 

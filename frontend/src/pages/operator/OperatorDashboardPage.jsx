@@ -12,9 +12,9 @@ import { extractApiError, formatDateTime, formatNumber } from '../../utils/forma
 
 const PHOTO_SLOTS = [
   {
-    photoType: 'PLATE',
-    label: '1. Vehicle Number Plate',
-    instruction: 'Capture a clear, readable live photo of the vehicle license plate.',
+    photoType: 'FUEL_TANK',
+    label: '1. Vehicle Fuel Tank',
+    instruction: 'Capture the vehicle fuel filler area where the petrol or diesel is added.',
   },
   {
     photoType: 'ODOMETER',
@@ -59,7 +59,7 @@ export default function OperatorDashboardPage() {
   const [verificationClock, setVerificationClock] = useState(Date.now());
 
   const [photos, setPhotos] = useState({
-    PLATE: null,
+    FUEL_TANK: null,
     ODOMETER: null,
     PUMP_DISPLAY: null,
     RECEIPT: null,
@@ -228,7 +228,7 @@ export default function OperatorDashboardPage() {
   }, []);
 
   const allRequiredPhotosCaptured = Boolean(
-    photos.PLATE?.blob &&
+    photos.FUEL_TANK?.blob &&
     photos.ODOMETER?.blob &&
     photos.PUMP_DISPLAY?.blob &&
     photos.RECEIPT?.blob,
@@ -247,7 +247,7 @@ export default function OperatorDashboardPage() {
     if (!selectedPumpId) return 'Step 2: Please select an authorized petrol pump.';
     if (!isLocationVerified) return 'Step 3: Live GPS location must be verified before submitting.';
     if (!allRequiredPhotosCaptured) {
-      return 'Step 4: All four mandatory live photos (PLATE, ODOMETER, PUMP_DISPLAY, RECEIPT) must be captured.';
+      return 'Step 4: All four mandatory live photos (FUEL_TANK, ODOMETER, PUMP_DISPLAY, RECEIPT) must be captured.';
     }
     if (previousOdometerError) return previousOdometerError;
     if (previousOdometerLoading || previousOdometer == null) {
@@ -288,7 +288,7 @@ export default function OperatorDashboardPage() {
 
       // Upload all four mandatory photos via modular upload adapter
       const uploadedPhotos = await Promise.all([
-        uploadFuelPhoto(photos.PLATE.blob, 'PLATE', {
+        uploadFuelPhoto(photos.FUEL_TANK.blob, 'FUEL_TANK', {
           petrolPumpId: selectedPumpId,
           gpsVerificationToken: locationVerification.gps_verification_token,
         }),
@@ -344,7 +344,7 @@ export default function OperatorDashboardPage() {
     Object.values(photosRef.current).forEach((item) => {
       if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
     });
-    setPhotos({ PLATE: null, ODOMETER: null, PUMP_DISPLAY: null, RECEIPT: null });
+    setPhotos({ FUEL_TANK: null, ODOMETER: null, PUMP_DISPLAY: null, RECEIPT: null });
     setSelectedVehicleId('');
     setSelectedPumpId('');
     setLocationVerification(null);
@@ -675,9 +675,9 @@ export default function OperatorDashboardPage() {
           <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 5</span>
           <h3 className="text-lg font-bold text-slate-900">Readings from Photos</h3>
           <p className="text-sm text-slate-600 mt-1">
-            Gemini reads the main odometer, pump volume and total, and checks the plate and receipt
-            against the selected vehicle and pump display. Unclear or mismatched values must be
-            recaptured.
+            Gemini reads the main odometer, pump volume and total, and checks the receipt against
+            the pump display. The fuel-tank photo is supporting evidence; no plate reading is used.
+            Unclear or mismatched values must be recaptured.
           </p>
         </div>
 

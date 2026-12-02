@@ -2,7 +2,7 @@
 Fuel Entry & Mileage Tracking Routes
 ------------------------------------
 Transactional API routes managing fueling entries and authenticated photo storage:
-- POST  /api/fuel-entries/upload-photo: Validate & store live photo (plate, odometer, receipt).
+- POST  /api/fuel-entries/upload-photo: Validate and store live evidence photos.
 - GET   /api/fuel-entries/photos/{photo_id}: Authenticated photo retrieval (owner all, operator own).
 - POST  /api/fuel-entries: Submit a new fueling record with automatic mileage and validated photos.
 - GET   /api/fuel-entries: Query fueling logs with filters.
@@ -67,7 +67,7 @@ from app.core.security import (
 
 router = APIRouter()
 
-VALID_PHOTO_TYPES = {"PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
+VALID_PHOTO_TYPES = {"FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
 
 
 def _build_photo_retrieval_url(photo_id: str) -> str:
@@ -119,7 +119,7 @@ def _extract_uploaded_photo_id(photo_in: EntryPhotoCreate) -> str:
 )
 async def upload_photo(
     photo_type: str = Form(
-        ..., description="Photo type: PLATE, ODOMETER, PUMP_DISPLAY, or RECEIPT"
+        ..., description="Photo type: FUEL_TANK, ODOMETER, PUMP_DISPLAY, or RECEIPT"
     ),
     file: UploadFile = File(..., description="Image file to upload (JPEG, PNG, WebP; max 5 MB)"),
     petrol_pump_id: str = Form(...),
@@ -154,7 +154,9 @@ async def upload_photo(
     if normalized_type not in VALID_PHOTO_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid photo_type. Must be one of: PLATE, ODOMETER, PUMP_DISPLAY, RECEIPT.",
+            detail=(
+                "Invalid photo_type. Must be one of: FUEL_TANK, ODOMETER, PUMP_DISPLAY, RECEIPT."
+            ),
         )
 
     contents = await file.read(settings.MAX_IMAGE_SIZE_BYTES + 1)
@@ -461,7 +463,6 @@ def create_fuel_entry(
     try:
         current_odometer, fuel_litres, fuel_amount = validate_fuel_readings(
             readings,
-            vehicle.vehicle_number,
             previous_odometer,
         )
     except FuelReadingValidationError as exc:
@@ -766,7 +767,8 @@ def _format_entry_response(
     and attached photos pointing to the authenticated retrieval endpoint.
     """
     photos_data = []
-    plate_url = None
+    fuel_tank_url = None
+    legacy_plate_url = None
     odometer_url = None
     pump_display_url = None
     receipt_url = None
@@ -788,8 +790,10 @@ def _format_entry_response(
                     "created_at": p.created_at,
                 }
             )
-            if p.photo_type == "PLATE" and not plate_url:
-                plate_url = viewable_url
+            if p.photo_type == "FUEL_TANK" and not fuel_tank_url:
+                fuel_tank_url = viewable_url
+            elif p.photo_type == "PLATE" and not legacy_plate_url:
+                legacy_plate_url = viewable_url
             elif p.photo_type == "ODOMETER" and not odometer_url:
                 odometer_url = viewable_url
             elif p.photo_type == "PUMP_DISPLAY" and not pump_display_url:
@@ -809,7 +813,8 @@ def _format_entry_response(
         "distance_km": entry.distance_km,
         "mileage_kmpl": entry.mileage_kmpl,
         "photos": photos_data,
-        "photo_plate_url": plate_url,
+        "photo_fuel_tank_url": fuel_tank_url,
+        "photo_plate_url": legacy_plate_url,
         "photo_odometer_url": odometer_url,
         "photo_pump_display_url": pump_display_url,
         "photo_receipt_url": receipt_url,

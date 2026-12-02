@@ -3,11 +3,12 @@ Uploaded Photo Model
 --------------------
 Tracks every uploaded camera photo prior to and after attachment to a FuelEntry:
 - `uploader_id`: User who uploaded the photo.
-- `photo_type`: Intended category ('PLATE', 'ODOMETER', 'PUMP_DISPLAY', 'RECEIPT').
+- `photo_type`: Intended category ('FUEL_TANK', 'ODOMETER', 'PUMP_DISPLAY', 'RECEIPT').
 - `storage_type`: Storage backend (new uploads are always 's3').
 - `storage_reference`: Private S3 object key.
 - `is_used`: Whether the photo has already been consumed by a FuelEntry.
 - `fuel_entry_id`: Linked FuelEntry ID once consumed.
+Existing records may retain the legacy `PLATE` category.
 """
 
 import uuid

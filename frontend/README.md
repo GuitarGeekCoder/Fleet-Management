@@ -147,7 +147,7 @@ npm run preview
 | Search Pump Address | `GET /api/petrol-pumps/geocode/search?q=...` | Owner only; cached, rate-limited OpenStreetMap Nominatim search |
 | Resolve Pump Coordinates | `GET /api/petrol-pumps/geocode/reverse` | Owner only; resolves map coordinates to an address |
 | Verify GPS Location | `POST /api/fuel-entries/verify-location` | Operator/Owner (`petrol_pump_id`, `latitude`, `longitude`, `accuracy_m`) |
-| Submit Fuel Entry | `POST /api/fuel-entries/` | Requires fresh GPS + 4 unique live photos (`PLATE`, `ODOMETER`, `PUMP_DISPLAY`, `RECEIPT`) |
+| Submit Fuel Entry | `POST /api/fuel-entries/` | Requires fresh GPS + 4 unique live photos (`FUEL_TANK`, `ODOMETER`, `PUMP_DISPLAY`, `RECEIPT`) |
 | List Fuel Entries | `GET /api/fuel-entries/` | Supports `vehicle_id`, `petrol_pump_id`, `status`, `start_date`, `end_date` |
 | Fuel Entry Details | `GET /api/fuel-entries/{id}` | Operator restricted to own entries |
 | Approve / Reject | `PATCH /api/fuel-entries/{id}/verify` | Owner only; `rejection_reason` required for `REJECTED`; `409` if already reviewed |

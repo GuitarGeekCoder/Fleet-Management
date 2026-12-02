@@ -2,10 +2,11 @@
 Entry Photo Model
 -----------------
 Stores photo attachments associated with a fueling entry:
-- 'PLATE': Live photo of the vehicle license plate.
+- 'FUEL_TANK': Live photo of the vehicle fuel filler area.
 - 'ODOMETER': Live photo of the vehicle dashboard odometer meter.
 - 'PUMP_DISPLAY': Live photo of the pump display.
 - 'RECEIPT': Live photo of the printed fuel receipt.
+Legacy entries may still contain 'PLATE' photos.
 
 Links uniquely to `uploaded_photos.id` so a single uploaded photo cannot be
 attached concurrently or repeatedly to multiple fuel entries.

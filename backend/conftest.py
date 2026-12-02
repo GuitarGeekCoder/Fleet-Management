@@ -4,9 +4,8 @@ from app.core.config import settings
 from app.services import storage
 
 
-def gemini_readings(plate, odometer, litres, amount=1000.0):
+def gemini_readings(odometer, litres, amount=1000.0):
     return {
-        "plate": plate,
         "odometer": odometer,
         "pump_amount": amount,
         "pump_volume": litres,

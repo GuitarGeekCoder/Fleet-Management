@@ -1,12 +1,14 @@
+from datetime import datetime
+
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.fuel_entry import FuelEntryCreate
+from app.schemas.fuel_entry import EntryPhotoResponse, FuelEntryCreate
 
 
 def photo_items():
     return [
-        {"photo_type": "PLATE", "photo_url": "plate.jpg"},
+        {"photo_type": "FUEL_TANK", "photo_url": "fuel_tank.jpg"},
         {"photo_type": "ODOMETER", "photo_url": "odometer.jpg"},
         {"photo_type": "PUMP_DISPLAY", "photo_url": "pump_display.jpg"},
         {"photo_type": "RECEIPT", "photo_url": "receipt.jpg"},
@@ -28,11 +30,30 @@ def make_payload(photos):
 def test_valid_photo_types_requires_four_distinct_categories():
     entry = FuelEntryCreate(**make_payload(photo_items()))
     assert {photo.photo_type for photo in entry.photos} == {
-        "PLATE",
+        "FUEL_TANK",
         "ODOMETER",
         "PUMP_DISPLAY",
         "RECEIPT",
     }
+
+
+def test_number_plate_photo_type_is_not_accepted():
+    photos = photo_items()
+    photos[0] = {"photo_type": "PLATE", "photo_url": "plate.jpg"}
+
+    with pytest.raises(ValidationError):
+        FuelEntryCreate(**make_payload(photos))
+
+
+def test_legacy_plate_photo_is_supported_in_historical_responses():
+    response = EntryPhotoResponse(
+        id="legacy-photo",
+        photo_type="PLATE",
+        photo_url="https://example.test/legacy-plate.jpg",
+        created_at=datetime.now(),
+    )
+
+    assert response.photo_type == "PLATE"
 
 
 @pytest.mark.parametrize(
@@ -41,8 +62,8 @@ def test_valid_photo_types_requires_four_distinct_categories():
         [],
         photo_items()[:-1],
         [
-            {"photo_type": "PLATE", "photo_url": "plate-1.jpg"},
-            {"photo_type": "PLATE", "photo_url": "plate-2.jpg"},
+            {"photo_type": "FUEL_TANK", "photo_url": "fuel-tank-1.jpg"},
+            {"photo_type": "FUEL_TANK", "photo_url": "fuel-tank-2.jpg"},
             {"photo_type": "PUMP_DISPLAY", "photo_url": "display.jpg"},
             {"photo_type": "RECEIPT", "photo_url": "receipt.jpg"},
         ],

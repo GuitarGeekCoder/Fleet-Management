@@ -85,7 +85,7 @@ def upload_three_photos(
 ):
     photos = []
 
-    for photo_type in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+    for photo_type in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
         buffer = io.BytesIO()
 
         Image.new("RGB", (100, 100), "white").save(
@@ -130,8 +130,8 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
 
     readings = iter(
         (
-            gemini_readings("MH-12-TEST-1", 1500.0, 50.0),
-            gemini_readings("MH-12-TEST-2", 2500.0, 60.0),
+            gemini_readings(1500.0, 50.0),
+            gemini_readings(2500.0, 60.0),
         )
     )
     monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
@@ -560,7 +560,7 @@ def test_schema_validations_over_http(isolated_client):
 
     dup_payload["photos"] = [
         {
-            "photo_type": "PLATE",
+            "photo_type": "FUEL_TANK",
             "photo_url": "/uploads/same.jpg",
         },
         {
@@ -590,7 +590,7 @@ def test_schema_validations_over_http(isolated_client):
 
     blank_payload["photos"] = [
         {
-            "photo_type": "PLATE",
+            "photo_type": "FUEL_TANK",
             "photo_url": "   ",
         },
         {

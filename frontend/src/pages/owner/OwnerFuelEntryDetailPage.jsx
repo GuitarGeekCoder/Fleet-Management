@@ -119,6 +119,7 @@ export default function OwnerFuelEntryDetailPage() {
   const photoMap = useMemo(() => {
     if (!entry) return {};
     const map = {
+      FUEL_TANK: entry.photo_fuel_tank_url || null,
       PLATE: entry.photo_plate_url || null,
       ODOMETER: entry.photo_odometer_url || null,
       PUMP_DISPLAY: entry.photo_pump_display_url || null,
@@ -133,6 +134,13 @@ export default function OwnerFuelEntryDetailPage() {
     }
     return map;
   }, [entry]);
+  const hasFuelTankPhoto = Boolean(photoMap.FUEL_TANK);
+  const fuelTankPhotoUrl = photoMap.FUEL_TANK || photoMap.PLATE;
+  const fuelTankPhotoLabel = hasFuelTankPhoto
+    ? 'Vehicle Fuel Tank'
+    : photoMap.PLATE
+      ? 'Legacy Vehicle Number Plate'
+      : 'Vehicle Fuel Tank';
 
   const handleApprove = async () => {
     if (!entry || entry.status !== 'PENDING' || reviewSubmitting) return;
@@ -382,7 +390,11 @@ export default function OwnerFuelEntryDetailPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          <PhotoCard photoType="PLATE" label="Vehicle Number Plate" photoUrl={photoMap.PLATE} />
+          <PhotoCard
+            photoType={hasFuelTankPhoto ? 'FUEL_TANK' : 'PLATE'}
+            label={fuelTankPhotoLabel}
+            photoUrl={fuelTankPhotoUrl}
+          />
           <PhotoCard photoType="ODOMETER" label="Dashboard Odometer" photoUrl={photoMap.ODOMETER} />
           <PhotoCard
             photoType="PUMP_DISPLAY"

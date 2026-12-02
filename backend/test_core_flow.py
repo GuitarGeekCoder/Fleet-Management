@@ -309,7 +309,7 @@ def upload_required_photos(client, headers, pump_id, gps_token):
                 "photo_url"
             ],
         }
-        for photo_type in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+        for photo_type in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
     ]
 
 
@@ -330,7 +330,7 @@ def test_photo_upload():
     pump = pumps_res.json()[0]
     gps_token = get_gps_token(client, headers, pump)
 
-    data = upload_test_photo(client, headers, "PLATE", pump["id"], gps_token)
+    data = upload_test_photo(client, headers, "FUEL_TANK", pump["id"], gps_token)
 
     assert "photo_id" in data
     assert "photo_url" in data
@@ -389,7 +389,6 @@ def test_fuel_entry_and_mileage_calculation(monkeypatch):
     def fake_extract(_images):
         odometer = next(extracted)
         return {
-            "plate": "MH12AB1001",
             "odometer": odometer,
             "pump_amount": 1000.0,
             "pump_volume": 100.0,
@@ -426,7 +425,7 @@ def test_fuel_entry_and_mileage_calculation(monkeypatch):
     # Verify separate entry_photos table was populated and linked
     assert len(entry_data["photos"]) == 4
     photo_types = [p["photo_type"] for p in entry_data["photos"]]
-    assert "PLATE" in photo_types
+    assert "FUEL_TANK" in photo_types
     assert "ODOMETER" in photo_types
     assert "RECEIPT" in photo_types
 

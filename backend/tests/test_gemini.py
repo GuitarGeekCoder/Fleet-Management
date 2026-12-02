@@ -11,7 +11,6 @@ from app.core.gemini import (
 
 def valid_readings():
     return {
-        "plate": "MP 12 H 0497",
         "odometer": 45600,
         "pump_amount": 2550.25,
         "pump_volume": 25.5,
@@ -21,7 +20,7 @@ def valid_readings():
 
 
 def test_validate_extracted_values_and_receipt_cross_check():
-    assert validate_fuel_readings(valid_readings(), "MP-12-H-0497", 45000) == (
+    assert validate_fuel_readings(valid_readings(), 45000) == (
         45600.0,
         25.5,
         2550.25,
@@ -30,7 +29,6 @@ def test_validate_extracted_values_and_receipt_cross_check():
 
 def test_validate_numeric_strings_and_thousands_separators():
     readings = {
-        "plate": "MP12H0497",
         "odometer": "45,600",
         "pump_amount": "2,550.25",
         "pump_volume": "25.50",
@@ -38,7 +36,7 @@ def test_validate_numeric_strings_and_thousands_separators():
         "receipt_volume": "25.5",
     }
 
-    assert validate_fuel_readings(readings, "MP-12-H-0497", 45000) == (
+    assert validate_fuel_readings(readings, 45000) == (
         45600.0,
         25.5,
         2550.25,
@@ -52,7 +50,7 @@ def test_validation_reports_every_photo_with_an_unclear_reading():
     readings["receipt_amount"] = None
 
     with pytest.raises(FuelReadingValidationError) as exc_info:
-        validate_fuel_readings(readings, "MP-12-H-0497", 45000)
+        validate_fuel_readings(readings, 45000)
 
     message = str(exc_info.value)
     assert "ODOMETER photo: cumulative odometer reading is unclear." in message
@@ -69,7 +67,7 @@ def test_extract_requests_compact_json_from_one_labeled_image_set(monkeypatch):
     class FakeModels:
         def generate_content(self, **kwargs):
             calls.append(kwargs)
-            return type("Response", (), {"text": '{"plate":"MP12H0497"}'})()
+            return type("Response", (), {"text": '{"odometer":45600}'})()
 
     class FakeClient:
         def __init__(self, api_key, http_options):
@@ -89,7 +87,7 @@ def test_extract_requests_compact_json_from_one_labeled_image_set(monkeypatch):
     monkeypatch.setattr(gemini.genai, "Client", FakeClient)
     images = {photo_type: (b"image-bytes", "image/jpeg") for photo_type in gemini.PHOTO_TYPES}
 
-    assert extract_fuel_readings(images) == {"plate": "MP12H0497"}
+    assert extract_fuel_readings(images) == {"odometer": 45600}
     assert len(calls) == 1
     assert calls[0]["model"] == "gemini-test"
     assert len(calls[0]["contents"]) == 9
@@ -169,7 +167,6 @@ def test_extract_reports_gemini_request_timeout(monkeypatch):
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("plate", "MP12H0498", "does not match"),
         ("odometer", None, "unclear"),
         ("pump_amount", float("nan"), "invalid"),
         ("odometer", "25,50", "unclear"),
@@ -182,4 +179,11 @@ def test_reject_unclear_mismatched_or_invalid_image_values(field, value, message
     readings = valid_readings()
     readings[field] = value
     with pytest.raises(FuelReadingValidationError, match=message):
-        validate_fuel_readings(readings, "MP-12-H-0497", 45000)
+        validate_fuel_readings(readings, 45000)
+
+
+def test_plate_data_is_not_required_or_validated():
+    readings = valid_readings()
+    readings["plate"] = "UNRELATED-PLATE"
+
+    assert validate_fuel_readings(readings, 45000) == (45600.0, 25.5, 2550.25)

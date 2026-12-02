@@ -92,7 +92,7 @@ def _submit_with_images(client, op_headers):
     gps_token = gps_res.json()["gps_verification_token"]
 
     uploads = []
-    for photo_type in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+    for photo_type in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
         response = client.post(
             "/api/fuel-entries/upload-photo",
             headers=op_headers,
@@ -136,7 +136,6 @@ def test_submission_uses_gemini_readings_and_owner_reviews(gemini_client, monkey
     def fake_extract(images):
         calls.append(images)
         return {
-            "plate": "MP12H0497",
             "odometer": 45600,
             "pump_amount": 2550.25,
             "pump_volume": 25.5,
@@ -154,7 +153,7 @@ def test_submission_uses_gemini_readings_and_owner_reviews(gemini_client, monkey
     assert data["fuel_amount"] == 2550.25
     assert data["status"] == "PENDING"
     assert len(calls) == 1
-    assert set(calls[0]) == {"PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
+    assert set(calls[0]) == {"FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
     assert all(
         image_bytes and mime_type == "image/png" for image_bytes, mime_type in calls[0].values()
     )
@@ -178,7 +177,6 @@ def test_submission_rejects_receipt_that_disagrees_with_pump(gemini_client, monk
         fuel_entries,
         "extract_fuel_readings",
         lambda _images: {
-            "plate": "MP12H0497",
             "odometer": 45600,
             "pump_amount": 2550.25,
             "pump_volume": 25.5,

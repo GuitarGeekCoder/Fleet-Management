@@ -35,7 +35,7 @@ def seed_three_photos(TestingSession, uploader_id, pump_id):
     photos = []
 
     with TestingSession() as db:
-        for ptype in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+        for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
             pid = str(uuid.uuid4())
 
             db.add(
@@ -149,7 +149,7 @@ def test_fuel_entry_gps_validation(test_client, monkeypatch):
     monkeypatch.setattr(
         fuel_entries,
         "extract_fuel_readings",
-        lambda _images: gemini_readings("TEST-GPS-123", 1100.0, 20.0),
+        lambda _images: gemini_readings(1100.0, 20.0),
     )
     monkeypatch.setattr(fuel_entries, "read_image", lambda _reference, _kind: b"test-image")
     client, TestingSession = test_client
@@ -360,7 +360,7 @@ def test_full_to_full_mileage(test_client, monkeypatch):
     from conftest import gemini_readings
 
     readings = [
-        gemini_readings("TEST-MILEAGE-01", odo, litres)
+        gemini_readings(odo, litres)
         for odo, litres, _ in [
             (45000, 50, 20.0),
             (45200, 20, 10.0),
@@ -369,7 +369,7 @@ def test_full_to_full_mileage(test_client, monkeypatch):
             (46200, 100, 6.0),
         ]
     ]
-    readings.append(gemini_readings("TEST-MILEAGE-01", 46200, 100))
+    readings.append(gemini_readings(46200, 100))
     calls = iter(readings)
     monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(calls))
     monkeypatch.setattr(fuel_entries, "read_image", lambda _reference, _kind: b"test-image")
@@ -467,9 +467,9 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
 
     readings = iter(
         (
-            gemini_readings("TEST-REVIEW-01", 45000, 50),
-            gemini_readings("TEST-REVIEW-01", 45200, 20),
-            gemini_readings("TEST-REVIEW-01", 45600, 80),
+            gemini_readings(45000, 50),
+            gemini_readings(45200, 20),
+            gemini_readings(45600, 80),
         )
     )
     monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))

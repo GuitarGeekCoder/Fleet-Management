@@ -99,7 +99,7 @@ def _upload_photo_set(client, op_headers):
     gps_token = gps_res.json()["gps_verification_token"]
 
     photos = []
-    for ptype in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+    for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
         res = client.post(
             "/api/fuel-entries/upload-photo",
             headers=op_headers,
@@ -123,7 +123,7 @@ def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env, monkey
     monkeypatch.setattr(
         fuel_entries,
         "extract_fuel_readings",
-        lambda _images: gemini_readings("MH-12-CONC-1", 10500.0, 50.0),
+        lambda _images: gemini_readings(10500.0, 50.0),
     )
     client, TestingSession, op_headers, _ = concurrent_env
     gps_token_1, photos_1 = _upload_photo_set(client, op_headers)
@@ -165,9 +165,9 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env,
 
     readings = iter(
         (
-            gemini_readings("MH-12-CONC-1", 10500.0, 50.0),
-            gemini_readings("MH-12-CONC-1", 10600.0, 10.0),
-            gemini_readings("MH-12-CONC-1", 10800.0, 40.0),
+            gemini_readings(10500.0, 50.0),
+            gemini_readings(10600.0, 10.0),
+            gemini_readings(10800.0, 40.0),
         )
     )
     monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
@@ -233,7 +233,7 @@ def test_concurrent_owner_verification_only_succeeds_once(concurrent_env, monkey
     monkeypatch.setattr(
         fuel_entries,
         "extract_fuel_readings",
-        lambda _images: gemini_readings("MH-12-CONC-1", 10500.0, 50.0),
+        lambda _images: gemini_readings(10500.0, 50.0),
     )
     client, TestingSession, op_headers, owner_headers = concurrent_env
     gps_token, photos = _upload_photo_set(client, op_headers)

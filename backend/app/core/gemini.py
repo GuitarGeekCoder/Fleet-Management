@@ -10,15 +10,16 @@ import httpx2
 from app.core.config import settings
 
 MODEL_PROMPT = (
-    "Read these labeled fuel-entry photos. Extract only: the vehicle registration "
-    "plate; the dashboard's cumulative lifetime odometer (never trip/service counters); "
+    "Read these labeled fuel-entry photos. Extract only: the dashboard's cumulative "
+    "lifetime odometer (never trip/service counters); "
     "pump total amount and dispensed volume; receipt total amount and dispensed volume. "
+    "The FUEL_TANK image is supporting evidence only; do not read or match a number plate. "
     "Use the pump's total, not unit price. Copy values; do not calculate or guess. "
     "Return numeric readings as unquoted JSON numbers without units or separators; "
     "use null if unclear. Return only compact JSON with keys "
-    "plate, odometer, pump_amount, pump_volume, receipt_amount, receipt_volume."
+    "odometer, pump_amount, pump_volume, receipt_amount, receipt_volume."
 )
-PHOTO_TYPES = ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+PHOTO_TYPES = ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
 COMPARISON_TOLERANCE = 0.01
 
 
@@ -89,17 +90,11 @@ def extract_fuel_readings(
     return readings
 
 
-def _normalize_plate(value: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", value.upper())
-
-
 def validate_fuel_readings(
     readings: Mapping[str, Any],
-    vehicle_number: str,
     previous_odometer: float,
 ) -> tuple[float, float, float]:
     fields = {
-        "plate": ("PLATE", "vehicle registration number"),
         "odometer": ("ODOMETER", "cumulative odometer reading"),
         "pump_amount": ("PUMP_DISPLAY", "total fuel amount"),
         "pump_volume": ("PUMP_DISPLAY", "fuel volume"),
@@ -107,16 +102,6 @@ def validate_fuel_readings(
         "receipt_volume": ("RECEIPT", "fuel volume"),
     }
     issues = []
-    plate = readings.get("plate")
-    if (
-        "plate" not in readings
-        or not isinstance(plate, str)
-        or not plate.strip()
-        or plate.strip().upper() in {"UNCLEAR", "UNKNOWN"}
-    ):
-        issues.append("PLATE photo: vehicle registration number is unclear.")
-    elif _normalize_plate(plate) != _normalize_plate(vehicle_number):
-        issues.append("PLATE photo: registration number does not match the selected vehicle.")
 
     def positive_number(key: str) -> float | None:
         photo_type, label = fields[key]

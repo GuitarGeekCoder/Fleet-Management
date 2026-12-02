@@ -20,8 +20,8 @@ class UploadedPhotoResponse(BaseModel):
 class EntryPhotoBase(BaseModel):
     photo_type: str = Field(
         ...,
-        pattern="^(PLATE|ODOMETER|PUMP_DISPLAY|RECEIPT)$",
-        description="Type of photo: PLATE, ODOMETER, PUMP_DISPLAY, or RECEIPT",
+        pattern="^(PLATE|FUEL_TANK|ODOMETER|PUMP_DISPLAY|RECEIPT)$",
+        description="Photo type; PLATE is accepted for historical entries only",
     )
     photo_url: str = Field(
         ...,
@@ -42,8 +42,8 @@ class EntryPhotoBase(BaseModel):
 class EntryPhotoCreate(BaseModel):
     photo_type: str = Field(
         ...,
-        pattern="^(PLATE|ODOMETER|PUMP_DISPLAY|RECEIPT)$",
-        description="Type of photo: PLATE, ODOMETER, PUMP_DISPLAY, or RECEIPT",
+        pattern="^(FUEL_TANK|ODOMETER|PUMP_DISPLAY|RECEIPT)$",
+        description="Type of photo: FUEL_TANK, ODOMETER, PUMP_DISPLAY, or RECEIPT",
     )
     photo_id: Optional[str] = Field(
         default=None,
@@ -101,7 +101,7 @@ class FuelEntryCreate(BaseModel):
         ...,
         min_length=4,
         max_length=4,
-        description="Exactly four photos: PLATE, ODOMETER, PUMP_DISPLAY, RECEIPT",
+        description="Exactly four photos: FUEL_TANK, ODOMETER, PUMP_DISPLAY, RECEIPT",
     )
 
     # GPS coordinates for geofencing check
@@ -137,7 +137,7 @@ class FuelEntryCreate(BaseModel):
         Ensure all four required photo types are provided exactly once,
         with non-empty and non-duplicate references.
         """
-        required_types = {"PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
+        required_types = {"FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
 
         if not self.photos or len(self.photos) != 4:
             raise ValueError("Exactly one of each required photo type is required")
@@ -197,6 +197,8 @@ class FuelEntryResponse(BaseModel):
     photos: List[EntryPhotoResponse] = []
 
     # Convenience shortcuts populated from the photos list for easy UI binding
+    photo_fuel_tank_url: Optional[str] = None
+    # Kept for historical entries uploaded before fuel-tank photos replaced plate photos.
     photo_plate_url: Optional[str] = None
     photo_odometer_url: Optional[str] = None
     photo_receipt_url: Optional[str] = None
