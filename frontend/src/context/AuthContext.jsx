@@ -1,12 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { getCurrentUser, login as loginApi } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
-import {
-  clearAuthSession,
-  getStoredToken,
-  getStoredUser,
-  setAuthSession,
-} from '../utils/storage';
+import { clearAuthSession, getStoredToken, getStoredUser, setAuthSession } from '../utils/storage';
 
 const AuthContext = createContext(null);
 

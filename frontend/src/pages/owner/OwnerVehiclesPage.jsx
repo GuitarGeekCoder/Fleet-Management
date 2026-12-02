@@ -3,7 +3,8 @@ import { createVehicle, getVehicles } from '../../api/vehicles';
 import AlertBanner from '../../components/AlertBanner';
 import { extractApiError, formatDateTime, formatNumber } from '../../utils/formatters';
 
-const VEHICLE_NUMBER_REGEX = /^([A-Z]{2}[-\s]?\d{1,2}[-\s]?[A-Z]{1,3}[-\s]?\d{1,4}|\d{2}[-\s]?BH[-\s]?\d{4}[-\s]?[A-Z]{1,2})$/;
+const VEHICLE_NUMBER_REGEX =
+  /^([A-Z]{2}[-\s]?\d{1,2}[-\s]?[A-Z]{1,3}[-\s]?\d{1,4}|\d{2}[-\s]?BH[-\s]?\d{4}[-\s]?[A-Z]{1,2})$/;
 
 export default function OwnerVehiclesPage() {
   const [vehicles, setVehicles] = useState([]);
@@ -95,7 +96,10 @@ export default function OwnerVehiclesPage() {
           {formSuccess && <AlertBanner variant="success">{formSuccess}</AlertBanner>}
 
           <div>
-            <label htmlFor="vehicle_number" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="vehicle_number"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Vehicle Number *
             </label>
             <input
@@ -110,7 +114,10 @@ export default function OwnerVehiclesPage() {
           </div>
 
           <div>
-            <label htmlFor="vehicle_model" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="vehicle_model"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Model (Optional)
             </label>
             <input
@@ -124,7 +131,10 @@ export default function OwnerVehiclesPage() {
           </div>
 
           <div>
-            <label htmlFor="initial_odometer" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="initial_odometer"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Initial Odometer (km)
             </label>
             <input
@@ -184,10 +194,9 @@ export default function OwnerVehiclesPage() {
                   </div>
                   <div className="text-sm sm:text-right">
                     <p className="font-semibold text-slate-900">
-                      Latest: {formatNumber(v.latest_odometer ?? v.initial_odometer)} km
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      Initial: {formatNumber(v.initial_odometer)} km
+                      {v.latest_odometer > v.initial_odometer
+                        ? `Latest odometer: ${formatNumber(v.latest_odometer)} km`
+                        : 'No fuel entries yet'}
                     </p>
                   </div>
                 </div>

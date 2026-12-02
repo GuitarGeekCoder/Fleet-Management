@@ -46,9 +46,15 @@ def isolated_client(tmp_path, monkeypatch):
     Base.metadata.create_all(bind=engine)
 
     with TestingSession() as db:
-        op1 = User(id="gps-op-1", username="gps_op_1", password_hash="h", role="operator", is_active=True)
-        op2 = User(id="gps-op-2", username="gps_op_2", password_hash="h", role="operator", is_active=True)
-        vehicle = Vehicle(id="gps-veh-1", vehicle_number="MH-12-SEC-1", initial_odometer=1000.0, is_active=True)
+        op1 = User(
+            id="gps-op-1", username="gps_op_1", password_hash="h", role="operator", is_active=True
+        )
+        op2 = User(
+            id="gps-op-2", username="gps_op_2", password_hash="h", role="operator", is_active=True
+        )
+        vehicle = Vehicle(
+            id="gps-veh-1", vehicle_number="MH-12-SEC-1", initial_odometer=1000.0, is_active=True
+        )
         pump_a = PetrolPump(
             id="gps-pump-a",
             name="Pump Alpha",
@@ -101,7 +107,11 @@ def _upload_three(client, headers, pump_id, gps_token):
         res = client.post(
             "/api/fuel-entries/upload-photo",
             headers=headers,
-            data={"photo_type": ptype, "petrol_pump_id": pump_id, "gps_verification_token": gps_token},
+            data={
+                "photo_type": ptype,
+                "petrol_pump_id": pump_id,
+                "gps_verification_token": gps_token,
+            },
             files={"file": (f"{ptype.lower()}.jpg", io.BytesIO(make_jpeg_bytes()), "image/jpeg")},
         )
         assert res.status_code == 200, res.text
@@ -124,7 +134,11 @@ class TestGPSTokenSecurity:
         upload_res = client.post(
             "/api/fuel-entries/upload-photo",
             headers=headers,
-            data={"photo_type": "PLATE", "petrol_pump_id": "gps-pump-a", "gps_verification_token": access_token},
+            data={
+                "photo_type": "PLATE",
+                "petrol_pump_id": "gps-pump-a",
+                "gps_verification_token": access_token,
+            },
             files={"file": ("plate.jpg", io.BytesIO(make_jpeg_bytes()), "image/jpeg")},
         )
         assert upload_res.status_code == 403
@@ -148,12 +162,19 @@ class TestGPSTokenSecurity:
             algorithm=settings.ALGORITHM,
         )
         assert validate_gps_verification_token(expired_token, "gps-op-1", "gps-pump-a") is False
-        assert validate_gps_verification_token(expired_token + "tamper", "gps-op-1", "gps-pump-a") is False
+        assert (
+            validate_gps_verification_token(expired_token + "tamper", "gps-op-1", "gps-pump-a")
+            is False
+        )
 
         res = client.post(
             "/api/fuel-entries/upload-photo",
             headers=headers,
-            data={"photo_type": "PLATE", "petrol_pump_id": "gps-pump-a", "gps_verification_token": expired_token},
+            data={
+                "photo_type": "PLATE",
+                "petrol_pump_id": "gps-pump-a",
+                "gps_verification_token": expired_token,
+            },
             files={"file": ("plate.jpg", io.BytesIO(make_jpeg_bytes()), "image/jpeg")},
         )
         assert res.status_code == 403
@@ -169,7 +190,11 @@ class TestGPSTokenSecurity:
         res_other_user = client.post(
             "/api/fuel-entries/upload-photo",
             headers=op2_headers,
-            data={"photo_type": "PLATE", "petrol_pump_id": "gps-pump-a", "gps_verification_token": op1_pump_a_token},
+            data={
+                "photo_type": "PLATE",
+                "petrol_pump_id": "gps-pump-a",
+                "gps_verification_token": op1_pump_a_token,
+            },
             files={"file": ("plate.jpg", io.BytesIO(make_jpeg_bytes()), "image/jpeg")},
         )
         assert res_other_user.status_code == 403
@@ -178,7 +203,11 @@ class TestGPSTokenSecurity:
         res_other_pump = client.post(
             "/api/fuel-entries/upload-photo",
             headers=op1_headers,
-            data={"photo_type": "PLATE", "petrol_pump_id": "gps-pump-b", "gps_verification_token": op1_pump_a_token},
+            data={
+                "photo_type": "PLATE",
+                "petrol_pump_id": "gps-pump-b",
+                "gps_verification_token": op1_pump_a_token,
+            },
             files={"file": ("plate.jpg", io.BytesIO(make_jpeg_bytes()), "image/jpeg")},
         )
         assert res_other_pump.status_code == 403
@@ -198,8 +227,6 @@ class TestGPSTokenSecurity:
                 "vehicle_id": "gps-veh-1",
                 "petrol_pump_id": "gps-pump-b",
                 "gps_verification_token": token_b,
-                "current_odometer": 1500.0,
-                "fuel_litres": 25.0,
                 "latitude": 18.6510,
                 "longitude": 73.7820,
                 "accuracy_m": 10.0,
@@ -218,7 +245,12 @@ class TestGPSTokenSecurity:
             client.post(
                 "/api/fuel-entries/verify-location",
                 headers=op1_headers,
-                json={"petrol_pump_id": "   ", "latitude": 18.5204, "longitude": 73.8567, "accuracy_m": 10.0},
+                json={
+                    "petrol_pump_id": "   ",
+                    "latitude": 18.5204,
+                    "longitude": 73.8567,
+                    "accuracy_m": 10.0,
+                },
             ).status_code
             == 422
         )

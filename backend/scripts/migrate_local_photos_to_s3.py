@@ -58,9 +58,7 @@ def migrate(upload_dir: Path) -> tuple[int, int]:
             .all()
         )
         for photo in local_uploads:
-            saved = _upload_legacy_file(
-                upload_dir, photo.storage_reference, photo.id
-            )
+            saved = _upload_legacy_file(upload_dir, photo.storage_reference, photo.id)
             photo.storage_type = "s3"
             photo.storage_reference = saved["storage_reference"]
             try:
@@ -78,15 +76,9 @@ def migrate(upload_dir: Path) -> tuple[int, int]:
             .all()
         )
         for entry_photo in legacy_entries:
-            entry = (
-                db.query(FuelEntry)
-                .filter(FuelEntry.id == entry_photo.fuel_entry_id)
-                .one()
-            )
+            entry = db.query(FuelEntry).filter(FuelEntry.id == entry_photo.fuel_entry_id).one()
             photo_id = str(uuid.uuid4())
-            saved = _upload_legacy_file(
-                upload_dir, entry_photo.photo_url, photo_id
-            )
+            saved = _upload_legacy_file(upload_dir, entry_photo.photo_url, photo_id)
             uploaded = UploadedPhoto(
                 id=photo_id,
                 uploader_id=entry.operator_id,

@@ -16,20 +16,27 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator
 # Request bodies
 # ---------------------------------------------------------------------------
 
+
 class OperatorCreate(BaseModel):
     """Body for POST /api/auth/create-operator (owner only)."""
+
     username: str = Field(
-        ..., min_length=3, max_length=50,
+        ...,
+        min_length=3,
+        max_length=50,
         description="Unique username for the driver/operator",
         examples=["ramesh_driver"],
     )
     password: str = Field(
-        ..., min_length=8,
+        ...,
+        min_length=8,
         description="Password — minimum 8 characters, no spaces",
         examples=["secure123"],
     )
     full_name: str = Field(
-        ..., min_length=1, max_length=100,
+        ...,
+        min_length=1,
+        max_length=100,
         description="Full name of the driver/operator (required)",
         examples=["Ramesh Kumar"],
     )
@@ -68,9 +75,13 @@ class OperatorCreate(BaseModel):
 # Response models
 # ---------------------------------------------------------------------------
 
+
 class Token(BaseModel):
     """Returned by POST /api/auth/login on success."""
-    access_token: str = Field(..., description="Signed JWT — include as 'Authorization: Bearer <token>'")
+
+    access_token: str = Field(
+        ..., description="Signed JWT — include as 'Authorization: Bearer <token>'"
+    )
     token_type: str = Field("bearer", description="Always 'bearer'")
     role: str = Field(..., description="User role: 'owner' or 'operator'")
     username: str = Field(..., description="Authenticated username")
@@ -79,6 +90,7 @@ class Token(BaseModel):
 
 class UserResponse(BaseModel):
     """Public representation of a user account (no password hash)."""
+
     id: str
     username: str
     role: str

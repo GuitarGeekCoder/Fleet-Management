@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, String, Boolean, DateTime
 from app.core.database import Base
 
+
 class User(Base):
     __tablename__ = "users"
 

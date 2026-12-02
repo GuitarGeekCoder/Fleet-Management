@@ -17,10 +17,8 @@ export default function EntryLocationMap({
 
     ensureLeafletIcons();
 
-    const hasPump =
-      pump && typeof pump.latitude === 'number' && typeof pump.longitude === 'number';
-    const hasOperator =
-      typeof operatorLat === 'number' && typeof operatorLon === 'number';
+    const hasPump = pump && typeof pump.latitude === 'number' && typeof pump.longitude === 'number';
+    const hasOperator = typeof operatorLat === 'number' && typeof operatorLon === 'number';
 
     if (!hasPump && !hasOperator) return undefined;
 
@@ -49,7 +47,7 @@ export default function EntryLocationMap({
       L.marker(pumpLatLng)
         .addTo(map)
         .bindPopup(
-          `<strong>Petrol Pump:</strong> ${pump.name}<br/>Allowed radius: ${pump.radius_meters} m`
+          `<strong>Petrol Pump:</strong> ${pump.name}<br/>Allowed radius: ${pump.radius_meters} m`,
         );
 
       L.circle(pumpLatLng, {
@@ -78,7 +76,7 @@ export default function EntryLocationMap({
         .bindPopup(
           `<strong>Operator GPS</strong><br/>${operatorLat.toFixed(6)}, ${operatorLon.toFixed(6)}${
             accuracyM != null ? `<br/>Accuracy: ±${Math.round(accuracyM)} m` : ''
-          }`
+          }`,
         );
 
       if (typeof accuracyM === 'number' && accuracyM > 0) {

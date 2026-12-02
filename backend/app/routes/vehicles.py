@@ -21,7 +21,7 @@ router = APIRouter()
 
 
 @router.get("/", response_model=List[VehicleResponse], summary="List Fleet Vehicles")
-def list_vehicles(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+def list_vehicles(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     """
     Returns all active vehicles in the fleet.
     Calculates the latest non-rejected odometer for each vehicle.
@@ -30,15 +30,17 @@ def list_vehicles(db: Session = Depends(get_db), current_user = Depends(get_curr
     results = []
     for v in vehicles:
         latest_odo = get_previous_valid_odometer(db, v)
-        results.append({
-            "id": v.id,
-            "vehicle_number": v.vehicle_number,
-            "model": v.model,
-            "initial_odometer": v.initial_odometer,
-            "latest_odometer": latest_odo,
-            "is_active": v.is_active,
-            "created_at": v.created_at,
-        })
+        results.append(
+            {
+                "id": v.id,
+                "vehicle_number": v.vehicle_number,
+                "model": v.model,
+                "initial_odometer": v.initial_odometer,
+                "latest_odometer": latest_odo,
+                "is_active": v.is_active,
+                "created_at": v.created_at,
+            }
+        )
     return results
 
 
@@ -53,9 +55,7 @@ def get_vehicle_previous_odometer(
     current_user=Depends(get_current_user),
 ):
     vehicle = (
-        db.query(Vehicle)
-        .filter(Vehicle.id == vehicle_id, Vehicle.is_active.is_(True))
-        .first()
+        db.query(Vehicle).filter(Vehicle.id == vehicle_id, Vehicle.is_active.is_(True)).first()
     )
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found or inactive")
@@ -65,11 +65,14 @@ def get_vehicle_previous_odometer(
     }
 
 
-@router.post("/", response_model=VehicleResponse, status_code=status.HTTP_201_CREATED, summary="Add Fleet Vehicle")
+@router.post(
+    "/",
+    response_model=VehicleResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add Fleet Vehicle",
+)
 def create_vehicle(
-    vehicle_in: VehicleCreate,
-    db: Session = Depends(get_db),
-    owner = Depends(get_current_owner)
+    vehicle_in: VehicleCreate, db: Session = Depends(get_db), owner=Depends(get_current_owner)
 ):
     """
     Adds a new vehicle to the fleet with an initial odometer reading.
@@ -77,7 +80,9 @@ def create_vehicle(
     """
     existing = (
         db.query(Vehicle)
-        .filter(func.lower(func.trim(Vehicle.vehicle_number)) == func.lower(vehicle_in.vehicle_number))
+        .filter(
+            func.lower(func.trim(Vehicle.vehicle_number)) == func.lower(vehicle_in.vehicle_number)
+        )
         .first()
     )
     if existing:

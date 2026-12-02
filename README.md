@@ -38,7 +38,7 @@ OpenStreetMap Nominatim provides free geocoding. Private AWS S3 must be configur
 - View registered vehicles and authorized petrol pumps.
 - Verify current GPS location.
 - Capture mandatory photos using the live camera.
-- Enter odometer reading and fuel quantity.
+- Extract and verify odometer and fuel readings from the captured photos.
 - Submit fuel entries.
 - View own fuel entry history and verification status.
 
@@ -90,10 +90,13 @@ Features:
 
 ### Owner Verification
 
-OCR is currently disabled in fuel-entry submission. Operators submit their entered
-odometer and fuel quantity along with four required evidence photos. Every entry
-remains pending until an owner reviews the details and photos and approves or
-rejects it. A rejection requires a reason.
+Gemini 3.1 Flash Lite extracts the vehicle plate, cumulative odometer, pump volume
+and total amount, and receipt volume and total amount from the four photos in one
+request. The plate must match the selected vehicle, and receipt volume and amount
+must match the pump display. Unclear or inconsistent readings are rejected; entry
+values are never typed manually. Every successful entry remains pending until an
+owner reviews the details and photos and approves or rejects it. A rejection
+requires a reason.
 
 ### Automatic Distance and Mileage Calculation
 
@@ -151,7 +154,7 @@ Audit records track:
 ## 3. Project Structure
 
 ```text
-vehicle_management/
+Fleet-Management/
 ├── backend/
 │   ├── app/
 │   │   ├── core/
@@ -160,7 +163,7 @@ vehicle_management/
 │   │   │   ├── security.py
 │   │   │   ├── geofence.py
 │   │   │   ├── mileage.py
-│   │   │   └── ocr.py (legacy; not run during fuel entry submission)
+│   │   │   └── gemini.py
 │   │   ├── models/
 │   │   ├── routes/
 │   │   ├── schemas/
@@ -171,6 +174,8 @@ vehicle_management/
 │   │   └── versions/
 │   ├── tests/
 │   ├── uploads/
+│   ├── Makefile
+│   ├── ruff.toml
 │   ├── alembic.ini
 │   ├── .env.example
 │   ├── requirements.txt
@@ -189,10 +194,13 @@ vehicle_management/
 │   │   ├── utils/
 │   │   ├── App.jsx
 │   │   └── main.jsx
+│   ├── .prettierrc.json
 │   ├── .env.example
+│   ├── eslint.config.js
 │   ├── package.json
 │   ├── package-lock.json
 │   └── vite.config.js
+├── Makefile
 ├── .gitignore
 ├── IMPLEMENTATION_PLAN.md
 └── README.md
@@ -219,7 +227,7 @@ Install the following:
 ### Step 1: Create Virtual Environment
 
 ```bash
-cd vehicle_management/backend
+cd backend
 
 python3 -m venv .venv
 
@@ -257,6 +265,8 @@ DATABASE_URL=sqlite:///./fuel_tracker.db
 SECRET_KEY=replace-with-a-secure-random-secret
 S3_BUCKET_NAME=your-private-bucket
 AWS_REGION=ap-south-1
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.1-flash-lite
 PETROL_PUMP_DUPLICATE_DISTANCE_METERS=20
 NOMINATIM_USER_AGENT="VehicleManagement/1.0 (contact: admin@example.com)"
 DEFAULT_GEOFENCE_RADIUS_METERS=100
@@ -291,13 +301,14 @@ alembic current
 Expected revision for the current schema:
 
 ```text
-0007_odometer_based_mileage (head)
+0008_gemini_fuel_amount (head)
 ```
 
 For existing databases, take a backup before applying migrations. Revision 0007
 recalculates stored mileage and distances using each vehicle's initial odometer
-and non-rejected entries. It renames the old refill-type column to
-`legacy_is_full_tank` so historical values are preserved.
+and non-rejected entries. Revision 0008 adds the extracted fuel total; historical
+entries keep a null amount. The retired refill-type column remains available as
+`legacy_is_full_tank`.
 
 ### Step 5: Seed Starter Data
 
@@ -341,7 +352,7 @@ Open a separate terminal.
 ### Step 1: Install Dependencies
 
 ```bash
-cd vehicle_management/frontend
+cd frontend
 
 npm ci
 ```
@@ -392,9 +403,12 @@ The generated frontend build is available in the dist directory.
 4. Create an operator account.
 5. View submitted fuel entries.
 6. Review vehicle details, GPS location and captured photos.
-7. Review entered odometer and fuel values and calculated mileage.
+7. Review image-extracted odometer and fuel values and calculated mileage.
 8. Approve or reject the fuel entry.
 9. Provide a rejection reason when rejecting an entry.
+
+The owner vehicle list shows the latest fuel-entry odometer only after an entry
+exists; it does not display the registered initial odometer.
 
 ### Operator Workflow
 
@@ -406,10 +420,8 @@ The generated frontend build is available in the dist directory.
 6. Capture the license plate photo.
 7. Capture the odometer photo.
 8. Capture separate live photos of the fuel dispenser display and printed receipt.
-9. Enter the current odometer reading.
-10. Enter fuel quantity in litres.
-11. Submit the fuel entry.
-12. View submission status, distance and mileage in fuel entry history.
+9. Submit the photos for automatic reading and cross-checking.
+10. View submission status, distance and mileage in fuel entry history.
 
 ### Backend Processing
 
@@ -418,9 +430,10 @@ The generated frontend build is available in the dist directory.
 3. Revalidate the submitted GPS coordinates.
 4. Validate vehicle and petrol pump.
 5. Validate uploaded photos and ownership.
-6. Validate odometer and fuel quantity.
-7. Calculate distance and mileage using the previous valid odometer and current fuel litres.
-8. Store the fuel entry with PENDING status.
+6. Extract readings from the images with Gemini and validate the plate, odometer, pump display
+   and receipt.
+7. Calculate distance and mileage using the previous valid odometer and extracted fuel volume.
+8. Store the fuel entry with PENDING status and extracted total amount.
 9. Record the audit information.
 
 ---
@@ -520,6 +533,7 @@ erDiagram
         float current_odometer
         float previous_odometer
         float fuel_litres
+        float fuel_amount
         float distance_km
         float mileage_kmpl
         string status
@@ -575,9 +589,10 @@ part of the current API.
 | 0002 | Secure photo storage |
 | 0003 | Petrol pump uniqueness constraints |
 | 0004 | Photo and petrol pump binding |
-| 0005 | OCR verification fields |
+| 0005 | Legacy OCR verification fields (historical) |
 | 0006 | Default new photo records to S3 |
 | 0007 | Backfill odometer-based mileage and preserve the retired refill flag |
+| 0008 | Add Gemini-extracted fuel purchase total |
 
 Always use Alembic to upgrade an existing database when the schema changes.
 
@@ -618,7 +633,7 @@ Live PostgreSQL migration and concurrency verification must be completed before 
 Activate the backend virtual environment.
 
 ```bash
-cd vehicle_management/backend
+cd backend
 
 source .venv/bin/activate
 
@@ -646,6 +661,19 @@ Test coverage includes:
 - Owner approval and rejection.
 - Concurrent submissions and reviews.
 - Database migrations.
+
+### Formatting and Style Checks
+
+Activate the backend virtual environment and install the frontend dependencies first. Run these
+commands from the repository root or the `backend/` directory:
+
+```bash
+make format
+make stylecheck
+```
+
+`make format` formats Python with Ruff and frontend source with Prettier.
+`make stylecheck` runs Ruff and ESLint and checks formatting with Ruff and Prettier.
 
 ---
 

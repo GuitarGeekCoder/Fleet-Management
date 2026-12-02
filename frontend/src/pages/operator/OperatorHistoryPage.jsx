@@ -91,7 +91,8 @@ export default function OperatorHistoryPage() {
                 <div>
                   <p className="text-xs text-slate-500">Odometer</p>
                   <p className="font-semibold text-slate-900">
-                    {formatNumber(entry.previous_odometer)} &rarr; {formatNumber(entry.current_odometer)} km
+                    {formatNumber(entry.previous_odometer)} &rarr;{' '}
+                    {formatNumber(entry.current_odometer)} km
                   </p>
                 </div>
                 <div>

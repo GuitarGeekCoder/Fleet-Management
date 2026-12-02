@@ -21,8 +21,15 @@ export function formatNumber(value, decimals = 2) {
   });
 }
 
-export function extractApiError(error, fallback = 'An unexpected error occurred. Please try again.') {
+export function extractApiError(
+  error,
+  fallback = 'An unexpected error occurred. Please try again.',
+) {
   if (!error) return fallback;
+
+  if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+    return 'The request timed out. Photo reading may still be processing; check your fuel entry history before retrying.';
+  }
 
   if (!error.response) {
     return 'Unable to reach the server. Check your network connection and API server.';
@@ -47,7 +54,8 @@ export function extractApiError(error, fallback = 'An unexpected error occurred.
   if (status === 401) return 'Your session has expired or credentials are invalid.';
   if (status === 403) return 'You do not have permission to perform this action.';
   if (status === 404) return 'The requested resource was not found.';
-  if (status === 409) return 'This record conflicts with its current state (e.g., already reviewed).';
+  if (status === 409)
+    return 'This record conflicts with its current state (e.g., already reviewed).';
   if (status >= 500) return 'Server error occurred. Please try again shortly.';
 
   return fallback;

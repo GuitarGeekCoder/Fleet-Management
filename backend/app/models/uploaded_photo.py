@@ -23,10 +23,10 @@ class UploadedPhoto(Base):
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     uploader_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
     petrol_pump_id = Column(
-    String,
-    ForeignKey("petrol_pumps.id"),
-    nullable=True,
-    index=True,
+        String,
+        ForeignKey("petrol_pumps.id"),
+        nullable=True,
+        index=True,
     )
     photo_type = Column(String, nullable=False)
     storage_type = Column(String, nullable=False, default="s3", server_default="s3")

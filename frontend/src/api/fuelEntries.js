@@ -11,7 +11,9 @@ export async function verifyLocation({ petrol_pump_id, latitude, longitude, accu
 }
 
 export async function createFuelEntry(payload) {
-  const response = await apiClient.post('/fuel-entries/', payload);
+  const response = await apiClient.post('/fuel-entries/', payload, {
+    timeout: 120_000,
+  });
   return response.data;
 }
 

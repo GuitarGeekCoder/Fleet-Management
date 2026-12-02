@@ -13,13 +13,30 @@ Transactional API routes managing fueling entries and authenticated photo storag
 import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File, Form, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    status,
+    Query,
+    UploadFile,
+    File,
+    Form,
+    Response,
+)
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.gemini import (
+    FuelReadingValidationError,
+    GeminiConfigurationError,
+    GeminiRequestError,
+    extract_fuel_readings,
+    validate_fuel_readings,
+)
 from app.core.geofence import calculate_distance_m, verify_geofence
 from app.core.mileage import calculate_mileage, get_previous_valid_odometer
 from app.models import FuelEntry, Vehicle, PetrolPump, AuditLog, User, EntryPhoto, UploadedPhoto
@@ -39,6 +56,7 @@ from app.services.storage import (
     StorageError,
     delete_image,
     get_viewable_url,
+    read_image,
     save_image,
     validate_image_bytes,
 )
@@ -68,7 +86,7 @@ def _extract_uploaded_photo_id(photo_in: EntryPhotoCreate) -> str:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid photo reference. Photos must be uploaded via /api/fuel-entries/upload-photo.",
             )
-        candidate = url[len(expected_prefix):].strip("/")
+        candidate = url[len(expected_prefix) :].strip("/")
         if not candidate or "/" in candidate or ".." in candidate:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -114,28 +132,24 @@ async def upload_photo(
     unsupported files), stores the image in private S3, and
     tracks the S3 object in `uploaded_photos` bound to the authenticated uploader.
     """
-        # Validate GPS verification token
+    # Validate GPS verification token
     if not validate_gps_verification_token(
-        token=gps_verification_token,
-        user_id=current_user.id,
-        pump_id=petrol_pump_id
+        token=gps_verification_token, user_id=current_user.id, pump_id=petrol_pump_id
     ):
         raise HTTPException(
             status_code=403,
-            detail="Invalid or expired GPS verification. Please verify your location again."
+            detail="Invalid or expired GPS verification. Please verify your location again.",
         )
 
     # Verify petrol pump is still active
-    pump = db.query(PetrolPump).filter(
-        PetrolPump.id == petrol_pump_id,
-        PetrolPump.is_active.is_(True)
-    ).first()
+    pump = (
+        db.query(PetrolPump)
+        .filter(PetrolPump.id == petrol_pump_id, PetrolPump.is_active.is_(True))
+        .first()
+    )
 
     if not pump:
-        raise HTTPException(
-            status_code=404,
-            detail="Authorized petrol pump not found"
-        )
+        raise HTTPException(status_code=404, detail="Authorized petrol pump not found")
     normalized_type = photo_type.strip().upper() if photo_type else ""
     if normalized_type not in VALID_PHOTO_TYPES:
         raise HTTPException(
@@ -226,7 +240,10 @@ def get_photo(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found")
 
         if current_user.role != "owner":
-            if entry_photo.fuel_entry is None or entry_photo.fuel_entry.operator_id != current_user.id:
+            if (
+                entry_photo.fuel_entry is None
+                or entry_photo.fuel_entry.operator_id != current_user.id
+            ):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Access denied. Operators can only view their own fuel entry photos.",
@@ -244,9 +261,7 @@ def get_photo(
         if current_user.role != "owner":
             if uploaded.fuel_entry_id:
                 linked_entry = (
-                    db.query(FuelEntry)
-                    .filter(FuelEntry.id == uploaded.fuel_entry_id)
-                    .first()
+                    db.query(FuelEntry).filter(FuelEntry.id == uploaded.fuel_entry_id).first()
                 )
                 if linked_entry is None or linked_entry.operator_id != current_user.id:
                     raise HTTPException(
@@ -264,13 +279,20 @@ def get_photo(
     except PhotoNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except StorageError as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+        ) from exc
 
     response.headers["Cache-Control"] = "private, no-store"
     return {"url": signed_url, "expires_in": 300}
 
 
-@router.post("/", response_model=FuelEntryResponse, status_code=status.HTTP_201_CREATED, summary="Submit Fuel Entry")
+@router.post(
+    "/",
+    response_model=FuelEntryResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit Fuel Entry",
+)
 def create_fuel_entry(
     entry_in: FuelEntryCreate,
     db: Session = Depends(get_db),
@@ -290,15 +312,15 @@ def create_fuel_entry(
        with database-level protection against concurrent reuse.
     7. Creates `FuelEntry`, `EntryPhoto`, and `AuditLog` records atomically.
     """
-        # Validate prior GPS verification
+    # Validate prior GPS verification
     if not validate_gps_verification_token(
         token=entry_in.gps_verification_token,
         user_id=current_user.id,
-        pump_id=entry_in.petrol_pump_id
+        pump_id=entry_in.petrol_pump_id,
     ):
         raise HTTPException(
             status_code=403,
-            detail="Invalid or expired GPS verification. Please verify your location again."
+            detail="Invalid or expired GPS verification. Please verify your location again.",
         )
     # 1. Verify Vehicle (on SQLite, acquire write lock first so concurrent
     #    transactions serialize cleanly without snapshot-upgrade deadlocks)
@@ -336,11 +358,7 @@ def create_fuel_entry(
     if not pump:
         raise HTTPException(status_code=404, detail="Authorized petrol pump not found")
 
-    if (
-        entry_in.latitude is None
-        or entry_in.longitude is None
-        or entry_in.accuracy_m is None
-    ):
+    if entry_in.latitude is None or entry_in.longitude is None or entry_in.accuracy_m is None:
         raise HTTPException(
             status_code=400,
             detail="GPS latitude, longitude and accuracy are required",
@@ -401,7 +419,7 @@ def create_fuel_entry(
         if uploaded.petrol_pump_id != entry_in.petrol_pump_id:
             raise HTTPException(
                 status_code=403,
-                detail="Photo does not belong to the verified petrol pump. Please capture it again."
+                detail="Photo does not belong to the verified petrol pump. Please capture it again.",
             )
         if uploaded.photo_type != photo_in.photo_type:
             raise HTTPException(
@@ -414,19 +432,50 @@ def create_fuel_entry(
                 detail=f"Photo '{resolved_id}' has already been used in another fuel entry.",
             )
 
-    previous_odometer = get_previous_valid_odometer(db, vehicle)
-    if entry_in.current_odometer <= previous_odometer:
+    try:
+        images = {
+            uploaded.photo_type: (
+                read_image(uploaded.storage_reference, uploaded.storage_type),
+                uploaded.content_type,
+            )
+            for uploaded in photo_map.values()
+        }
+        readings = extract_fuel_readings(images)
+    except (PhotoNotFoundError, StorageError) as exc:
         raise HTTPException(
-            status_code=400,
-            detail=f"Invalid odometer reading! Current ({entry_in.current_odometer} km) must be greater than previous ({previous_odometer} km).",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not retrieve the submitted evidence photos.",
+        ) from exc
+    except GeminiConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except GeminiRequestError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    previous_odometer = get_previous_valid_odometer(db, vehicle)
+    try:
+        current_odometer, fuel_litres, fuel_amount = validate_fuel_readings(
+            readings,
+            vehicle.vehicle_number,
+            previous_odometer,
         )
+    except FuelReadingValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     # 6. Mileage & Distance Computation
-    distance_km = round(entry_in.current_odometer - previous_odometer, 2)
+    distance_km = round(current_odometer - previous_odometer, 2)
     mileage_kmpl = calculate_mileage(
         previous_odometer=previous_odometer,
-        current_odometer=entry_in.current_odometer,
-        current_fuel_litres=entry_in.fuel_litres,
+        current_odometer=current_odometer,
+        current_fuel_litres=fuel_litres,
     )
 
     # 7. Save Core Fuel Entry & atomically claim uploaded photos
@@ -434,9 +483,10 @@ def create_fuel_entry(
         vehicle_id=vehicle.id,
         petrol_pump_id=pump.id,
         operator_id=current_user.id,
-        current_odometer=entry_in.current_odometer,
+        current_odometer=current_odometer,
         previous_odometer=previous_odometer,
-        fuel_litres=entry_in.fuel_litres,
+        fuel_litres=fuel_litres,
+        fuel_amount=fuel_amount,
         distance_km=distance_km,
         mileage_kmpl=mileage_kmpl,
         latitude=entry_in.latitude,
@@ -512,9 +562,15 @@ def create_fuel_entry(
 def list_fuel_entries(
     vehicle_id: Optional[str] = Query(None, description="Filter by Vehicle ID"),
     petrol_pump_id: Optional[str] = Query(None, description="Filter by Petrol Pump ID"),
-    status: Optional[str] = Query(None, description="Filter by Status: PENDING, APPROVED, REJECTED"),
-    start_date: Optional[datetime] = Query(None, description="Filter entries created on or after this date"),
-    end_date: Optional[datetime] = Query(None, description="Filter entries created on or before this date"),
+    status: Optional[str] = Query(
+        None, description="Filter by Status: PENDING, APPROVED, REJECTED"
+    ),
+    start_date: Optional[datetime] = Query(
+        None, description="Filter entries created on or after this date"
+    ),
+    end_date: Optional[datetime] = Query(
+        None, description="Filter entries created on or before this date"
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -547,19 +603,28 @@ def list_fuel_entries(
         query = query.filter(FuelEntry.created_at >= start_date.replace(tzinfo=None))
     if end_date:
         clean_end = end_date.replace(tzinfo=None)
-        if clean_end.hour == 0 and clean_end.minute == 0 and clean_end.second == 0 and clean_end.microsecond == 0:
+        if (
+            clean_end.hour == 0
+            and clean_end.minute == 0
+            and clean_end.second == 0
+            and clean_end.microsecond == 0
+        ):
             clean_end = clean_end.replace(hour=23, minute=59, second=59, microsecond=999999)
         query = query.filter(FuelEntry.created_at <= clean_end)
 
     entries = query.all()
     results = []
     for entry in entries:
-        results.append(_format_entry_response(entry, entry.vehicle, entry.petrol_pump, entry.operator))
+        results.append(
+            _format_entry_response(entry, entry.vehicle, entry.petrol_pump, entry.operator)
+        )
     return results
 
 
 @router.get("/{id}", response_model=FuelEntryResponse, summary="Get Fuel Entry Details")
-def get_fuel_entry(id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_fuel_entry(
+    id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)
+):
     """
     Fetches details of a specific fuel entry by ID, including all attached photos.
     Enforces authorization:
@@ -629,7 +694,9 @@ def verify_fuel_entry(
                 FuelEntry.rejection_reason: rejection_reason,
                 FuelEntry.reviewed_by: owner.id,
                 FuelEntry.reviewed_at: reviewed_at,
-                FuelEntry.mileage_kmpl: None if verify_in.status == "REJECTED" else entry.mileage_kmpl,
+                FuelEntry.mileage_kmpl: None
+                if verify_in.status == "REJECTED"
+                else entry.mileage_kmpl,
             },
             synchronize_session=False,
         )
@@ -691,7 +758,9 @@ def recalculate_vehicle_mileage(db: Session, vehicle_id: str):
         previous_odometer = entry.current_odometer
 
 
-def _format_entry_response(entry: FuelEntry, vehicle: Vehicle, pump: PetrolPump, operator: User) -> dict:
+def _format_entry_response(
+    entry: FuelEntry, vehicle: Vehicle, pump: PetrolPump, operator: User
+) -> dict:
     """
     Serializes a FuelEntry model with populated vehicle number, pump name, operator name,
     and attached photos pointing to the authenticated retrieval endpoint.
@@ -710,13 +779,15 @@ def _format_entry_response(entry: FuelEntry, vehicle: Vehicle, pump: PetrolPump,
                 else p.photo_url
             )
             viewable_url = raw_url
-            photos_data.append({
-                "id": p.id,
-                "uploaded_photo_id": p.uploaded_photo_id,
-                "photo_type": p.photo_type,
-                "photo_url": viewable_url,
-                "created_at": p.created_at,
-            })
+            photos_data.append(
+                {
+                    "id": p.id,
+                    "uploaded_photo_id": p.uploaded_photo_id,
+                    "photo_type": p.photo_type,
+                    "photo_url": viewable_url,
+                    "created_at": p.created_at,
+                }
+            )
             if p.photo_type == "PLATE" and not plate_url:
                 plate_url = viewable_url
             elif p.photo_type == "ODOMETER" and not odometer_url:
@@ -734,6 +805,7 @@ def _format_entry_response(entry: FuelEntry, vehicle: Vehicle, pump: PetrolPump,
         "current_odometer": entry.current_odometer,
         "previous_odometer": entry.previous_odometer,
         "fuel_litres": entry.fuel_litres,
+        "fuel_amount": entry.fuel_amount,
         "distance_km": entry.distance_km,
         "mileage_kmpl": entry.mileage_kmpl,
         "photos": photos_data,
@@ -769,10 +841,14 @@ def verify_location(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_operator),
 ):
-    pump = db.query(PetrolPump).filter(
-        PetrolPump.id == data.petrol_pump_id,
-        PetrolPump.is_active.is_(True),
-    ).first()
+    pump = (
+        db.query(PetrolPump)
+        .filter(
+            PetrolPump.id == data.petrol_pump_id,
+            PetrolPump.is_active.is_(True),
+        )
+        .first()
+    )
 
     if not pump:
         raise HTTPException(
@@ -803,14 +879,13 @@ def verify_location(
     )
 
     return {
-    "is_location_verified": True,
-    "petrol_pump_id": pump.id,
-    "petrol_pump_name": pump.name,
-    "distance_from_pump_m": round(distance, 2),
-    "gps_verification_token": create_gps_verification_token(
-        user_id=current_user.id,
-        pump_id=pump.id
-    ),
-    "expires_in": 900,
-    "message": "Location verified. Camera capture allowed.",
-}
+        "is_location_verified": True,
+        "petrol_pump_id": pump.id,
+        "petrol_pump_name": pump.name,
+        "distance_from_pump_m": round(distance, 2),
+        "gps_verification_token": create_gps_verification_token(
+            user_id=current_user.id, pump_id=pump.id
+        ),
+        "expires_in": 900,
+        "message": "Location verified. Camera capture allowed.",
+    }

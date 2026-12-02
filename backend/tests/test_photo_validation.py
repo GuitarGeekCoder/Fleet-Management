@@ -18,8 +18,6 @@ def make_payload(photos):
         "vehicle_id": "vehicle-1",
         "petrol_pump_id": "pump-1",
         "gps_verification_token": "test-gps-token",
-        "current_odometer": 1100,
-        "fuel_litres": 20,
         "latitude": 23.2599,
         "longitude": 77.4126,
         "accuracy_m": 10,
@@ -83,14 +81,15 @@ def test_unexpected_request_fields():
         FuelEntryCreate(**payload)
 
 
-def test_legacy_direct_fields_rejected():
+@pytest.mark.parametrize("field_name", ["current_odometer", "fuel_litres"])
+def test_manual_reading_fields_rejected(field_name):
     payload = make_payload(photo_items())
-    payload["photo_plate_url"] = "legacy_plate.jpg"
+    payload[field_name] = 123
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         FuelEntryCreate(**payload)
 
 
-@pytest.mark.parametrize("field_name", ["current_odometer", "fuel_litres", "accuracy_m", "latitude", "longitude"])
+@pytest.mark.parametrize("field_name", ["accuracy_m", "latitude", "longitude"])
 @pytest.mark.parametrize("value", [float("nan"), float("inf")])
 def test_non_finite_numbers_rejected(field_name, value):
     payload = make_payload(photo_items())
@@ -108,7 +107,4 @@ def test_invalid_gps_token_field(token):
         payload["gps_verification_token"] = token
     with pytest.raises(ValidationError) as exc_info:
         FuelEntryCreate(**payload)
-    assert any(
-        error["loc"] == ("gps_verification_token",)
-        for error in exc_info.value.errors()
-    )
+    assert any(error["loc"] == ("gps_verification_token",) for error in exc_info.value.errors())

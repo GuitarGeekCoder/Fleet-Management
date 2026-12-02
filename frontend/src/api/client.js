@@ -1,14 +1,10 @@
 import axios from 'axios';
 import { clearAuthSession, getStoredToken } from '../utils/storage';
 
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 
 export function getBackendOrigin() {
-  return new URL(
-    API_BASE_URL,
-    window.location.origin
-  ).origin;
+  return new URL(API_BASE_URL, window.location.origin).origin;
 }
 
 let unauthorizedHandler = null;
@@ -31,7 +27,7 @@ apiClient.interceptors.request.use(
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => Promise.reject(error),
 );
 
 apiClient.interceptors.response.use(
@@ -49,7 +45,7 @@ apiClient.interceptors.response.use(
     }
 
     return Promise.reject(error);
-  }
+  },
 );
 
 export default apiClient;

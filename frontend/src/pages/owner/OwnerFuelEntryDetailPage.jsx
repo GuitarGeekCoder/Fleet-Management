@@ -192,7 +192,10 @@ export default function OwnerFuelEntryDetailPage() {
   if (error || !entry) {
     return (
       <div className="space-y-4">
-        <Link to="/owner" className="inline-flex text-sm font-semibold text-blue-600 hover:underline">
+        <Link
+          to="/owner"
+          className="inline-flex text-sm font-semibold text-blue-600 hover:underline"
+        >
           &larr; Back to Fuel Entries
         </Link>
         <AlertBanner variant="error">{error || 'Fuel entry not found.'}</AlertBanner>
@@ -206,7 +209,10 @@ export default function OwnerFuelEntryDetailPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <Link to="/owner" className="inline-flex text-sm font-semibold text-blue-600 hover:underline">
+          <Link
+            to="/owner"
+            className="inline-flex text-sm font-semibold text-blue-600 hover:underline"
+          >
             &larr; Back to Fuel Entries
           </Link>
           <div className="flex flex-wrap items-center gap-3">
@@ -271,7 +277,10 @@ export default function OwnerFuelEntryDetailPage() {
         )}
 
         {isPending && showRejectBox && (
-          <form onSubmit={handleReject} className="rounded-xl border border-red-200 bg-red-50/70 p-4 space-y-3">
+          <form
+            onSubmit={handleReject}
+            className="rounded-xl border border-red-200 bg-red-50/70 p-4 space-y-3"
+          >
             <label htmlFor="rejection_reason" className="block text-sm font-semibold text-red-950">
               Rejection Reason (Required)
             </label>
@@ -314,9 +323,7 @@ export default function OwnerFuelEntryDetailPage() {
           <h2 className="text-lg font-bold text-slate-900">Mileage &amp; Refill Details</h2>
           <span
             className={`rounded-md px-2.5 py-1 text-xs font-bold ${
-              isPending
-                ? 'bg-amber-100 text-amber-800'
-                : 'bg-emerald-100 text-emerald-800'
+              isPending ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
             }`}
           >
             {isPending ? 'Owner verification required' : 'Owner reviewed'}
@@ -344,8 +351,12 @@ export default function OwnerFuelEntryDetailPage() {
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
             <dt className="text-xs text-slate-500">Fuel Quantity</dt>
+            <dd className="font-bold text-slate-900 mt-0.5">{formatNumber(entry.fuel_litres)} L</dd>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+            <dt className="text-xs text-slate-500">Total Amount</dt>
             <dd className="font-bold text-slate-900 mt-0.5">
-              {formatNumber(entry.fuel_litres)} L
+              {entry.fuel_amount != null ? formatNumber(entry.fuel_amount) : '—'}
             </dd>
           </div>
           <div className="rounded-xl bg-blue-50 border border-blue-100 p-3">
@@ -359,7 +370,6 @@ export default function OwnerFuelEntryDetailPage() {
             </dd>
           </div>
         </dl>
-
       </section>
 
       {/* Photos */}
@@ -374,7 +384,11 @@ export default function OwnerFuelEntryDetailPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <PhotoCard photoType="PLATE" label="Vehicle Number Plate" photoUrl={photoMap.PLATE} />
           <PhotoCard photoType="ODOMETER" label="Dashboard Odometer" photoUrl={photoMap.ODOMETER} />
-          <PhotoCard photoType="PUMP_DISPLAY" label="Fuel Pump Display" photoUrl={photoMap.PUMP_DISPLAY} />
+          <PhotoCard
+            photoType="PUMP_DISPLAY"
+            label="Fuel Pump Display"
+            photoUrl={photoMap.PUMP_DISPLAY}
+          />
           <PhotoCard photoType="RECEIPT" label="Fuel Receipt" photoUrl={photoMap.RECEIPT} />
         </div>
       </section>

@@ -32,6 +32,7 @@ router = APIRouter()
 # POST /login — public, OAuth2 form
 # ---------------------------------------------------------------------------
 
+
 @router.post(
     "/login",
     response_model=Token,
@@ -81,6 +82,7 @@ def login(
 # GET /me — authenticated
 # ---------------------------------------------------------------------------
 
+
 @router.get(
     "/me",
     response_model=UserResponse,
@@ -95,6 +97,7 @@ def me(current_user: User = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 # POST /create-operator — owner only
 # ---------------------------------------------------------------------------
+
 
 @router.post(
     "/create-operator",
@@ -142,6 +145,7 @@ def create_operator(
 # ---------------------------------------------------------------------------
 # GET /operators — owner only
 # ---------------------------------------------------------------------------
+
 
 @router.get(
     "/operators",

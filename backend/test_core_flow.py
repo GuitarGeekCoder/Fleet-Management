@@ -33,14 +33,13 @@ from PIL import Image
 from app.main import app
 from app.core.database import Base, get_db
 from app.core.security import get_password_hash
-from app.models import User, Vehicle, PetrolPump, FuelEntry, AuditLog
+from app.models import User, Vehicle, PetrolPump, FuelEntry
 
 test_engine = create_engine(
-    f"sqlite:///{_test_db.name}",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool
+    f"sqlite:///{_test_db.name}", connect_args={"check_same_thread": False}, poolclass=StaticPool
 )
 TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
 
 def override_get_db():
     db = TestSessionLocal()
@@ -48,6 +47,7 @@ def override_get_db():
         yield db
     finally:
         db.close()
+
 
 app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
@@ -77,21 +77,27 @@ def setup_module():
             password_hash=get_password_hash("operator123"),
             role="operator",
             full_name="Tablet Operator (Ramesh)",
-            is_active=True
+            is_active=True,
         )
         owner = User(
             username="owner",
             password_hash=get_password_hash("owner123"),
             role="owner",
             full_name="Fleet Owner (Vikram)",
-            is_active=True
+            is_active=True,
         )
         db.add_all([op, owner])
 
         vehicles = [
-            Vehicle(vehicle_number="MH-12-AB-1001", model="Tata Prima 4028.S", initial_odometer=44000.0),
-            Vehicle(vehicle_number="MH-14-XY-2002", model="Ashok Leyland 3118", initial_odometer=72500.0),
-            Vehicle(vehicle_number="MH-46-TR-3003", model="BharatBenz 2823R", initial_odometer=28900.0),
+            Vehicle(
+                vehicle_number="MH-12-AB-1001", model="Tata Prima 4028.S", initial_odometer=44000.0
+            ),
+            Vehicle(
+                vehicle_number="MH-14-XY-2002", model="Ashok Leyland 3118", initial_odometer=72500.0
+            ),
+            Vehicle(
+                vehicle_number="MH-46-TR-3003", model="BharatBenz 2823R", initial_odometer=28900.0
+            ),
         ]
         db.add_all(vehicles)
         db.flush()
@@ -102,15 +108,15 @@ def setup_module():
                 address="NH-48, Near Expressway Toll, Pune",
                 latitude=18.5204,
                 longitude=73.8567,
-                radius_meters=150.0
+                radius_meters=150.0,
             ),
             PetrolPump(
                 name="Indian Oil - Transporter Hub",
                 address="Transport Nagar, Nigdi, Pune",
                 latitude=18.6510,
                 longitude=73.7820,
-                radius_meters=100.0
-            )
+                radius_meters=100.0,
+            ),
         ]
         db.add_all(pumps)
         db.flush()
@@ -130,7 +136,7 @@ def setup_module():
             accuracy_m=10.0,
             distance_from_pump_m=0.0,
             is_location_verified=True,
-            status="APPROVED"
+            status="APPROVED",
         )
         db.add(baseline)
 
@@ -161,15 +167,20 @@ def test_public_signup_disabled_and_operator_provisioning():
     - Operator logs in with provisioned credentials.
     """
     # 1. Assert public signup is disabled
-    signup_res = client.post("/api/auth/signup", json={
-        "username": "unauthorized_owner",
-        "password": "password123",
-        "full_name": "Unauthorized Owner"
-    })
+    signup_res = client.post(
+        "/api/auth/signup",
+        json={
+            "username": "unauthorized_owner",
+            "password": "password123",
+            "full_name": "Unauthorized Owner",
+        },
+    )
     assert signup_res.status_code == 404, "Public signup should be disabled (404 Not Found)"
 
     # 2. Owner logs in with seeded credentials
-    owner_login_res = client.post("/api/auth/login", data={"username": "owner", "password": "owner123"})
+    owner_login_res = client.post(
+        "/api/auth/login", data={"username": "owner", "password": "owner123"}
+    )
     assert owner_login_res.status_code == 200, owner_login_res.text
     owner_data = owner_login_res.json()
     assert owner_data["role"] == "owner"
@@ -179,7 +190,7 @@ def test_public_signup_disabled_and_operator_provisioning():
     op_payload = {
         "username": "fleet_driver_sunil",
         "password": "driverpassword123",
-        "full_name": "Sunil Kumar (Truck Driver)"
+        "full_name": "Sunil Kumar (Truck Driver)",
     }
     create_op_res = client.post("/api/auth/create-operator", json=op_payload, headers=owner_headers)
     assert create_op_res.status_code == 201, create_op_res.text
@@ -198,18 +209,24 @@ def test_public_signup_disabled_and_operator_provisioning():
     assert "fleet_driver_sunil" in usernames
 
     # 5. Operator logs in
-    op_login_res = client.post("/api/auth/login", data={"username": "fleet_driver_sunil", "password": "driverpassword123"})
+    op_login_res = client.post(
+        "/api/auth/login", data={"username": "fleet_driver_sunil", "password": "driverpassword123"}
+    )
     assert op_login_res.status_code == 200
     op_token = op_login_res.json()["access_token"]
     assert op_login_res.json()["role"] == "operator"
     op_headers = {"Authorization": f"Bearer {op_token}"}
 
     # 6. Security check: Operator CANNOT create another operator (must fail with 403 Forbidden)
-    forbidden_res = client.post("/api/auth/create-operator", json={
-        "username": "rogue_driver",
-        "password": "roguepassword123",
-        "full_name": "Rogue Driver",
-    }, headers=op_headers)
+    forbidden_res = client.post(
+        "/api/auth/create-operator",
+        json={
+            "username": "rogue_driver",
+            "password": "roguepassword123",
+            "full_name": "Rogue Driver",
+        },
+        headers=op_headers,
+    )
     assert forbidden_res.status_code == 403
 
 
@@ -244,6 +261,8 @@ def test_login_owner():
     data = res.json()
     assert "access_token" in data
     assert data["role"] == "owner"
+
+
 def get_gps_token(client, headers, pump):
     response = client.post(
         "/api/fuel-entries/verify-location",
@@ -263,9 +282,7 @@ def get_gps_token(client, headers, pump):
 def upload_test_photo(client, headers, photo_type, pump_id, gps_token):
     buffer = io.BytesIO()
 
-    Image.new("RGB", (100, 100), "white").save(
-        buffer, format="JPEG"
-    )
+    Image.new("RGB", (100, 100), "white").save(buffer, format="JPEG")
 
     buffer.seek(0)
 
@@ -276,9 +293,7 @@ def upload_test_photo(client, headers, photo_type, pump_id, gps_token):
             "petrol_pump_id": pump_id,
             "gps_verification_token": gps_token,
         },
-        files={
-            "file": ("test.jpg", buffer, "image/jpeg")
-        },
+        files={"file": ("test.jpg", buffer, "image/jpeg")},
         headers=headers,
     )
 
@@ -290,12 +305,13 @@ def upload_required_photos(client, headers, pump_id, gps_token):
     return [
         {
             "photo_type": photo_type,
-            "photo_url": upload_test_photo(
-                client, headers, photo_type, pump_id, gps_token
-            )["photo_url"],
+            "photo_url": upload_test_photo(client, headers, photo_type, pump_id, gps_token)[
+                "photo_url"
+            ],
         }
         for photo_type in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
     ]
+
 
 def test_photo_upload():
     login = client.post(
@@ -306,37 +322,27 @@ def test_photo_upload():
         },
     ).json()
 
-    headers = {
-        "Authorization": f"Bearer {login['access_token']}"
-    }
+    headers = {"Authorization": f"Bearer {login['access_token']}"}
 
-    pumps_res = client.get(
-        "/api/petrol-pumps/", headers=headers
-    )
+    pumps_res = client.get("/api/petrol-pumps/", headers=headers)
     assert pumps_res.status_code == 200
 
     pump = pumps_res.json()[0]
     gps_token = get_gps_token(client, headers, pump)
 
-    data = upload_test_photo(
-        client, headers, "PLATE", pump["id"], gps_token
-    )
+    data = upload_test_photo(client, headers, "PLATE", pump["id"], gps_token)
 
     assert "photo_id" in data
     assert "photo_url" in data
 
-    assert data["photo_url"].startswith(
-        "/api/fuel-entries/photos/"
-    )
+    assert data["photo_url"].startswith("/api/fuel-entries/photos/")
 
-    assert client.get(
-        data["photo_url"], headers=headers
-    ).status_code == 200
+    assert client.get(data["photo_url"], headers=headers).status_code == 200
 
     assert client.get(data["photo_url"]).status_code == 401
 
 
-def test_fuel_entry_and_mileage_calculation():
+def test_fuel_entry_and_mileage_calculation(monkeypatch):
     """
     Test Case 5: Complete Fueling, Photo Attachments & Mileage Flow
     - Authenticates as Operator.
@@ -354,7 +360,9 @@ def test_fuel_entry_and_mileage_calculation():
     - Asserts entry status becomes 'APPROVED'.
     """
     # 1. Login as operator
-    op_login = client.post("/api/auth/login", data={"username": "operator", "password": "operator123"}).json()
+    op_login = client.post(
+        "/api/auth/login", data={"username": "operator", "password": "operator123"}
+    ).json()
     op_token = op_login["access_token"]
     headers = {"Authorization": f"Bearer {op_token}"}
 
@@ -363,35 +371,43 @@ def test_fuel_entry_and_mileage_calculation():
     assert v_res.status_code == 200, v_res.text
     vehicles = v_res.json()
     assert len(vehicles) >= 1
-    vehicle = next(
-        v for v in vehicles
-        if v["vehicle_number"] == "MH-12-AB-1001"
-    )
+    vehicle = next(v for v in vehicles if v["vehicle_number"] == "MH-12-AB-1001")
 
     p_res = client.get("/api/petrol-pumps/", headers=headers)
     assert p_res.status_code == 200, p_res.text
     pumps = p_res.json()
     assert len(pumps) >= 1
-    pump = next(
-        p for p in pumps
-        if p["name"] == "Bharat Petroleum - Highway Hub"
-    )
+    pump = next(p for p in pumps if p["name"] == "Bharat Petroleum - Highway Hub")
 
     gps_token = get_gps_token(client, headers, pump)
+
+    # Image extraction supplies readings; no numeric values are submitted by the operator.
+    from app.routes import fuel_entries
+
+    extracted = iter((45600.0, 45500.0))
+
+    def fake_extract(_images):
+        odometer = next(extracted)
+        return {
+            "plate": "MH12AB1001",
+            "odometer": odometer,
+            "pump_amount": 1000.0,
+            "pump_volume": 100.0,
+            "receipt_amount": 1000.0,
+            "receipt_volume": 100.0,
+        }
+
+    monkeypatch.setattr(fuel_entries, "extract_fuel_readings", fake_extract)
 
     # Initial odometer is 45000. Record 45600 with 100 litres, four photos and GPS.
     entry_payload = {
         "gps_verification_token": gps_token,
         "vehicle_id": vehicle["id"],
         "petrol_pump_id": pump["id"],
-        "current_odometer": 45600.0,
-        "fuel_litres": 100.0,
         "latitude": pump["latitude"] + 0.0001,  # ~11 meters away
         "longitude": pump["longitude"] + 0.0001,
         "accuracy_m": 10.0,
-        "photos": upload_required_photos(
-            client, headers, pump["id"], gps_token
-        ),
+        "photos": upload_required_photos(client, headers, pump["id"], gps_token),
     }
 
     create_res = client.post("/api/fuel-entries/", json=entry_payload, headers=headers)
@@ -419,28 +435,26 @@ def test_fuel_entry_and_mileage_calculation():
         "gps_verification_token": gps_token,
         "vehicle_id": vehicle["id"],
         "petrol_pump_id": pump["id"],
-        "current_odometer": 45500.0,  # Lower than 45600!
-        "fuel_litres": 50.0,
         "latitude": pump["latitude"] + 0.0001,
         "longitude": pump["longitude"] + 0.0001,
         "accuracy_m": 10.0,
-        "photos": upload_required_photos(
-            client, headers, pump["id"], gps_token
-        ),
+        "photos": upload_required_photos(client, headers, pump["id"], gps_token),
     }
     invalid_res = client.post("/api/fuel-entries/", json=invalid_payload, headers=headers)
-    assert invalid_res.status_code == 400
-    assert "Invalid odometer reading" in invalid_res.json()["detail"]
+    assert invalid_res.status_code == 422
+    assert "greater than the previous valid reading" in invalid_res.json()["detail"]
 
     # 4. Login as Owner to Approve the entry
-    owner_login = client.post("/api/auth/login", data={"username": "owner", "password": "owner123"}).json()
+    owner_login = client.post(
+        "/api/auth/login", data={"username": "owner", "password": "owner123"}
+    ).json()
     owner_token = owner_login["access_token"]
     owner_headers = {"Authorization": f"Bearer {owner_token}"}
 
     verify_res = client.patch(
         f"/api/fuel-entries/{entry_data['id']}/verify",
         json={"status": "APPROVED", "rejection_reason": None},
-        headers=owner_headers
+        headers=owner_headers,
     )
     assert verify_res.status_code == 200
     assert verify_res.json()["status"] == "APPROVED"
@@ -455,14 +469,16 @@ def test_vehicle_and_pump_management():
     - Creates a new authorized petrol pump.
     - Verifies created resources are queryable.
     """
-    owner_login = client.post("/api/auth/login", data={"username": "owner", "password": "owner123"}).json()
+    owner_login = client.post(
+        "/api/auth/login", data={"username": "owner", "password": "owner123"}
+    ).json()
     headers = {"Authorization": f"Bearer {owner_login['access_token']}"}
 
     # Create vehicle
     v_payload = {
         "vehicle_number": "MH-20-CZ-8888",
         "model": "Eicher Pro 3019",
-        "initial_odometer": 12500.0
+        "initial_odometer": 12500.0,
     }
     v_res = client.post("/api/vehicles/", json=v_payload, headers=headers)
     assert v_res.status_code == 201, v_res.text
@@ -476,7 +492,7 @@ def test_vehicle_and_pump_management():
         "address": "Phase 1, Hinjewadi, Pune",
         "latitude": 18.5913,
         "longitude": 73.7389,
-        "radius_meters": 120.0
+        "radius_meters": 120.0,
     }
     p_res = client.post("/api/petrol-pumps/", json=p_payload, headers=headers)
     assert p_res.status_code == 201, p_res.text

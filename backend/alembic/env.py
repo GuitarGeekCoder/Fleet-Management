@@ -55,7 +55,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        compare_type=True,          # detect column-type changes
+        compare_type=True,  # detect column-type changes
         compare_server_default=True,  # detect default-value changes
     )
     with context.begin_transaction():

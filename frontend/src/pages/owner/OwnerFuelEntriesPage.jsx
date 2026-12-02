@@ -26,10 +26,7 @@ export default function OwnerFuelEntriesPage() {
 
   const loadReferenceData = useCallback(async () => {
     try {
-      const [vehicleList, pumpList] = await Promise.all([
-        getVehicles(),
-        getPetrolPumps(),
-      ]);
+      const [vehicleList, pumpList] = await Promise.all([getVehicles(), getPetrolPumps()]);
       setVehicles(vehicleList);
       setPumps(pumpList);
     } catch {
@@ -95,7 +92,10 @@ export default function OwnerFuelEntriesPage() {
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div>
-            <label htmlFor="filter_vehicle" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="filter_vehicle"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Vehicle
             </label>
             <select
@@ -114,7 +114,10 @@ export default function OwnerFuelEntriesPage() {
           </div>
 
           <div>
-            <label htmlFor="filter_pump" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="filter_pump"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Petrol Pump
             </label>
             <select
@@ -133,7 +136,10 @@ export default function OwnerFuelEntriesPage() {
           </div>
 
           <div>
-            <label htmlFor="filter_status" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="filter_status"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Approval Status
             </label>
             <select
@@ -150,7 +156,10 @@ export default function OwnerFuelEntriesPage() {
           </div>
 
           <div>
-            <label htmlFor="filter_start_date" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="filter_start_date"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               Start Date
             </label>
             <input
@@ -163,7 +172,10 @@ export default function OwnerFuelEntriesPage() {
           </div>
 
           <div>
-            <label htmlFor="filter_end_date" className="block text-xs font-semibold text-slate-600 mb-1">
+            <label
+              htmlFor="filter_end_date"
+              className="block text-xs font-semibold text-slate-600 mb-1"
+            >
               End Date
             </label>
             <input
@@ -230,7 +242,8 @@ export default function OwnerFuelEntriesPage() {
                   <div>
                     <span className="text-slate-500">Odometer</span>
                     <p className="font-semibold text-slate-900">
-                      {formatNumber(entry.previous_odometer)} &rarr; {formatNumber(entry.current_odometer)} km
+                      {formatNumber(entry.previous_odometer)} &rarr;{' '}
+                      {formatNumber(entry.current_odometer)} km
                     </p>
                   </div>
                   <div>
@@ -248,7 +261,9 @@ export default function OwnerFuelEntriesPage() {
                   <div>
                     <span className="text-slate-500">Mileage</span>
                     <p className="font-semibold text-slate-900">
-                      {entry.mileage_kmpl != null ? `${formatNumber(entry.mileage_kmpl)} km/L` : '—'}
+                      {entry.mileage_kmpl != null
+                        ? `${formatNumber(entry.mileage_kmpl)} km/L`
+                        : '—'}
                     </p>
                   </div>
                 </div>
@@ -308,7 +323,8 @@ export default function OwnerFuelEntriesPage() {
                       {formatDateTime(entry.created_at)}
                     </td>
                     <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
-                      {formatNumber(entry.previous_odometer)} &rarr; {formatNumber(entry.current_odometer)} km
+                      {formatNumber(entry.previous_odometer)} &rarr;{' '}
+                      {formatNumber(entry.current_odometer)} km
                     </td>
                     <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
                       {entry.distance_km != null ? `${formatNumber(entry.distance_km)} km` : '—'}
@@ -317,7 +333,9 @@ export default function OwnerFuelEntriesPage() {
                       {formatNumber(entry.fuel_litres)} L
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
-                      {entry.mileage_kmpl != null ? `${formatNumber(entry.mileage_kmpl)} km/L` : '—'}
+                      {entry.mileage_kmpl != null
+                        ? `${formatNumber(entry.mileage_kmpl)} km/L`
+                        : '—'}
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span

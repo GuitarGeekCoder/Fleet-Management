@@ -20,16 +20,17 @@ class FuelEntry(Base):
     vehicle_id = Column(String, ForeignKey("vehicles.id"), nullable=False, index=True)
 
     petrol_pump_id = Column(String, ForeignKey("petrol_pumps.id"), nullable=False, index=True)
-    
+
     operator_id = Column(String, ForeignKey("users.id"), nullable=False)
 
     # Readings and Fuel Volume
     current_odometer = Column(Float, nullable=False)
     previous_odometer = Column(Float, nullable=False, default=0.0)
     fuel_litres = Column(Float, nullable=False)
+    fuel_amount = Column(Float, nullable=True)
 
     # Calculated Performance Metrics
-    distance_km = Column(Float, nullable=True)   # current_odometer - previous_odometer
+    distance_km = Column(Float, nullable=True)  # current_odometer - previous_odometer
     mileage_kmpl = Column(Float, nullable=True)  # distance_km / fuel_litres
 
     # GPS Location & Geofence Metadata
@@ -39,10 +40,10 @@ class FuelEntry(Base):
     distance_from_pump_m = Column(Float, nullable=True)
     is_location_verified = Column(Boolean, default=True)
 
-    # OCR Verification & Review Flagging
+    # Legacy OCR metadata retained for compatibility with existing records.
     ocr_odometer_status = Column(String, nullable=True)  # "MATCH", "MISMATCH", "UNREADABLE"
     ocr_odometer_value = Column(Float, nullable=True)
-    ocr_fuel_status = Column(String, nullable=True)      # "MATCH", "MISMATCH", "UNREADABLE"
+    ocr_fuel_status = Column(String, nullable=True)  # "MATCH", "MISMATCH", "UNREADABLE"
     ocr_fuel_value = Column(Float, nullable=True)
     needs_manual_review = Column(Boolean, nullable=False, default=False)
     ocr_notes = Column(String, nullable=True)
@@ -62,4 +63,6 @@ class FuelEntry(Base):
     reviewer = relationship("User", foreign_keys=[reviewed_by])
 
     # 1-to-Many relationship with EntryPhoto (Cascades deletion if an entry is removed)
-    photos = relationship("EntryPhoto", back_populates="fuel_entry", cascade="all, delete-orphan", lazy="joined")
+    photos = relationship(
+        "EntryPhoto", back_populates="fuel_entry", cascade="all, delete-orphan", lazy="joined"
+    )

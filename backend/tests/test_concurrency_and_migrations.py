@@ -46,9 +46,15 @@ def concurrent_env(tmp_path, monkeypatch):
     Base.metadata.create_all(bind=engine)
 
     with TestingSession() as db:
-        owner = User(id="conc-owner", username="conc_owner", password_hash="h", role="owner", is_active=True)
-        operator = User(id="conc-op", username="conc_op", password_hash="h", role="operator", is_active=True)
-        vehicle = Vehicle(id="conc-veh", vehicle_number="MH-12-CONC-1", initial_odometer=10000.0, is_active=True)
+        owner = User(
+            id="conc-owner", username="conc_owner", password_hash="h", role="owner", is_active=True
+        )
+        operator = User(
+            id="conc-op", username="conc_op", password_hash="h", role="operator", is_active=True
+        )
+        vehicle = Vehicle(
+            id="conc-veh", vehicle_number="MH-12-CONC-1", initial_odometer=10000.0, is_active=True
+        )
         pump = PetrolPump(
             id="conc-pump",
             name="Concurrent Pump",
@@ -82,7 +88,12 @@ def _upload_photo_set(client, op_headers):
     gps_res = client.post(
         "/api/fuel-entries/verify-location",
         headers=op_headers,
-        json={"petrol_pump_id": "conc-pump", "latitude": 18.5204, "longitude": 73.8567, "accuracy_m": 10.0},
+        json={
+            "petrol_pump_id": "conc-pump",
+            "latitude": 18.5204,
+            "longitude": 73.8567,
+            "accuracy_m": 10.0,
+        },
     )
     assert gps_res.status_code == 200
     gps_token = gps_res.json()["gps_verification_token"]
@@ -92,7 +103,11 @@ def _upload_photo_set(client, op_headers):
         res = client.post(
             "/api/fuel-entries/upload-photo",
             headers=op_headers,
-            data={"photo_type": ptype, "petrol_pump_id": "conc-pump", "gps_verification_token": gps_token},
+            data={
+                "photo_type": ptype,
+                "petrol_pump_id": "conc-pump",
+                "gps_verification_token": gps_token,
+            },
             files={"file": (f"{ptype.lower()}.jpg", io.BytesIO(make_jpeg_bytes()), "image/jpeg")},
         )
         assert res.status_code == 200
@@ -101,7 +116,15 @@ def _upload_photo_set(client, op_headers):
     return gps_token, photos
 
 
-def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env):
+def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    monkeypatch.setattr(
+        fuel_entries,
+        "extract_fuel_readings",
+        lambda _images: gemini_readings("MH-12-CONC-1", 10500.0, 50.0),
+    )
     client, TestingSession, op_headers, _ = concurrent_env
     gps_token_1, photos_1 = _upload_photo_set(client, op_headers)
     gps_token_2, photos_2 = _upload_photo_set(client, op_headers)
@@ -117,8 +140,6 @@ def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env):
                 "vehicle_id": "conc-veh",
                 "petrol_pump_id": "conc-pump",
                 "gps_verification_token": token,
-                "current_odometer": 10500.0,
-                "fuel_litres": 50.0,
                 "latitude": 18.5204,
                 "longitude": 73.8567,
                 "accuracy_m": 10.0,
@@ -132,13 +153,24 @@ def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env):
         r1, r2 = f1.result(), f2.result()
 
     statuses = sorted([r1.status_code, r2.status_code])
-    assert statuses == [201, 400], f"Expected [201, 400], got {[r1.status_code, r2.status_code]}"
+    assert statuses == [201, 422], f"Expected [201, 422], got {[r1.status_code, r2.status_code]}"
 
     with TestingSession() as db:
         assert db.query(FuelEntry).count() == 1
 
 
-def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env):
+def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    readings = iter(
+        (
+            gemini_readings("MH-12-CONC-1", 10500.0, 50.0),
+            gemini_readings("MH-12-CONC-1", 10600.0, 10.0),
+            gemini_readings("MH-12-CONC-1", 10800.0, 40.0),
+        )
+    )
+    monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
     client, TestingSession, op_headers, owner_headers = concurrent_env
 
     def submit(odometer, litres):
@@ -150,8 +182,6 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env)
                 "vehicle_id": "conc-veh",
                 "petrol_pump_id": "conc-pump",
                 "gps_verification_token": gps_token,
-                "current_odometer": odometer,
-                "fuel_litres": litres,
                 "latitude": 18.5204,
                 "longitude": 73.8567,
                 "accuracy_m": 10.0,
@@ -171,9 +201,7 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env)
     assert third_entry["previous_odometer"] == 10600.0
     assert third_entry["distance_km"] == 200.0
 
-    previous = client.get(
-        "/api/vehicles/conc-veh/previous-odometer", headers=op_headers
-    )
+    previous = client.get("/api/vehicles/conc-veh/previous-odometer", headers=op_headers)
     assert previous.status_code == 200
     assert previous.json()["previous_odometer"] == 10800.0
 
@@ -189,16 +217,24 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env)
         assert recalculated.previous_odometer == 10500.0
         assert recalculated.distance_km == 300.0
         assert recalculated.mileage_kmpl == 7.5
-        assert db.query(FuelEntry).filter(FuelEntry.id == first_entry["id"]).one().status == "PENDING"
+        assert (
+            db.query(FuelEntry).filter(FuelEntry.id == first_entry["id"]).one().status == "PENDING"
+        )
 
-    latest = client.get(
-        "/api/vehicles/conc-veh/previous-odometer", headers=op_headers
-    )
+    latest = client.get("/api/vehicles/conc-veh/previous-odometer", headers=op_headers)
     assert latest.status_code == 200
     assert latest.json()["previous_odometer"] == 10800.0
 
 
-def test_concurrent_owner_verification_only_succeeds_once(concurrent_env):
+def test_concurrent_owner_verification_only_succeeds_once(concurrent_env, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    monkeypatch.setattr(
+        fuel_entries,
+        "extract_fuel_readings",
+        lambda _images: gemini_readings("MH-12-CONC-1", 10500.0, 50.0),
+    )
     client, TestingSession, op_headers, owner_headers = concurrent_env
     gps_token, photos = _upload_photo_set(client, op_headers)
 
@@ -209,8 +245,6 @@ def test_concurrent_owner_verification_only_succeeds_once(concurrent_env):
             "vehicle_id": "conc-veh",
             "petrol_pump_id": "conc-pump",
             "gps_verification_token": gps_token,
-            "current_odometer": 10500.0,
-            "fuel_litres": 50.0,
             "latitude": 18.5204,
             "longitude": 73.8567,
             "accuracy_m": 10.0,
@@ -312,7 +346,15 @@ class TestAlembicMigrations:
         engine = create_engine(db_url)
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
-        assert {"users", "vehicles", "petrol_pumps", "fuel_entries", "entry_photos", "uploaded_photos", "audit_logs"} <= tables
+        assert {
+            "users",
+            "vehicles",
+            "petrol_pumps",
+            "fuel_entries",
+            "entry_photos",
+            "uploaded_photos",
+            "audit_logs",
+        } <= tables
 
         fuel_cols = {col["name"] for col in inspector.get_columns("fuel_entries")}
         assert {
@@ -323,11 +365,19 @@ class TestAlembicMigrations:
             "needs_manual_review",
             "ocr_notes",
         } <= fuel_cols
+        assert "fuel_amount" in fuel_cols
         assert "is_full_tank" not in fuel_cols
         assert "legacy_is_full_tank" in fuel_cols
 
         uploaded_cols = {col["name"] for col in inspector.get_columns("uploaded_photos")}
-        assert {"id", "uploader_id", "petrol_pump_id", "photo_type", "storage_reference", "is_used"} <= uploaded_cols
+        assert {
+            "id",
+            "uploader_id",
+            "petrol_pump_id",
+            "photo_type",
+            "storage_reference",
+            "is_used",
+        } <= uploaded_cols
         storage_default = next(
             col["default"]
             for col in inspector.get_columns("uploaded_photos")
@@ -335,19 +385,23 @@ class TestAlembicMigrations:
         )
         assert "s3" in storage_default
         with engine.connect() as connection:
-            assert connection.execute(
-                text(
-                    "SELECT storage_type FROM uploaded_photos "
-                    "WHERE id = 'legacy-photo'"
+            assert (
+                connection.execute(
+                    text("SELECT storage_type FROM uploaded_photos WHERE id = 'legacy-photo'")
+                ).scalar_one()
+                == "local"
+            )
+            legacy_entries = (
+                connection.execute(
+                    text(
+                        "SELECT id, previous_odometer, distance_km, mileage_kmpl, "
+                        "legacy_is_full_tank FROM fuel_entries "
+                        "ORDER BY current_odometer"
+                    )
                 )
-            ).scalar_one() == "local"
-            legacy_entries = connection.execute(
-                text(
-                    "SELECT id, previous_odometer, distance_km, mileage_kmpl, "
-                    "legacy_is_full_tank FROM fuel_entries "
-                    "ORDER BY current_odometer"
-                )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
             assert [
                 (
                     row["previous_odometer"],
@@ -389,7 +443,9 @@ class TestAlembicMigrations:
     def test_live_postgresql_migrations_when_configured(self, monkeypatch):
         pg_url = os.getenv("POSTGRES_TEST_DATABASE_URL")
         if not pg_url:
-            pytest.skip("POSTGRES_TEST_DATABASE_URL not set; skipping live PostgreSQL migration test")
+            pytest.skip(
+                "POSTGRES_TEST_DATABASE_URL not set; skipping live PostgreSQL migration test"
+            )
 
         monkeypatch.setattr(settings, "DATABASE_URL", pg_url)
         cfg = self._make_alembic_config(pg_url)

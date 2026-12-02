@@ -1,6 +1,7 @@
 from math import radians, sin, cos, sqrt, atan2
 from app.core.config import settings
 
+
 def calculate_distance_m(lat1, lon1, lat2, lon2):
     """Calculate distance between two GPS points in meters."""
 
@@ -9,16 +10,12 @@ def calculate_distance_m(lat1, lon1, lat2, lon2):
     dlat = radians(lat2 - lat1)
     dlon = radians(lon2 - lon1)
 
-    a = (
-        sin(dlat / 2) ** 2
-        + cos(radians(lat1))
-        * cos(radians(lat2))
-        * sin(dlon / 2) ** 2
-    )
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
 
     c = 2 * atan2(sqrt(a), sqrt(1 - a))
 
     return earth_radius * c
+
 
 def verify_geofence(
     operator_lat: float,
@@ -44,11 +41,7 @@ def verify_geofence(
         return False
 
     # Use configured radius if pump-specific radius isn't provided
-    allowed_radius = (
-        radius
-        if radius is not None
-        else settings.DEFAULT_GEOFENCE_RADIUS_METERS
-    )
+    allowed_radius = radius if radius is not None else settings.DEFAULT_GEOFENCE_RADIUS_METERS
 
     if not (0 < allowed_radius < float("inf")):
         return False

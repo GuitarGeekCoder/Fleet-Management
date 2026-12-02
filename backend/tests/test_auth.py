@@ -29,7 +29,7 @@ from jose import jwt
 
 from app.main import app
 from app.core.database import Base, get_db
-from app.core.security import get_password_hash, create_access_token
+from app.core.security import get_password_hash
 from app.core.config import settings
 from app.models.user import User
 
@@ -103,6 +103,7 @@ def client(db):
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def login(client, username, password):
     """POST /api/auth/login and return response JSON."""
     return client.post("/api/auth/login", data={"username": username, "password": password})
@@ -124,8 +125,8 @@ def operator_headers(client):
 # Tests
 # ---------------------------------------------------------------------------
 
-class TestLogin:
 
+class TestLogin:
     def test_login_owner_returns_valid_jwt(self, client):
         """Owner credentials produce a 200 with a token payload."""
         res = login(client, "test_owner", "ownerpass")
@@ -165,7 +166,6 @@ class TestLogin:
 
 
 class TestJWTStructure:
-
     def test_jwt_token_structure(self, client):
         """
         Decoded JWT must contain:
@@ -189,7 +189,6 @@ class TestJWTStructure:
 
 
 class TestMeEndpoint:
-
     def test_me_returns_correct_profile(self, client):
         """Authenticated user gets back their own profile."""
         res = client.get("/api/auth/me", headers=owner_headers(client))
@@ -213,7 +212,6 @@ class TestMeEndpoint:
 
 
 class TestPublicSignupDisabled:
-
     def test_public_signup_endpoint_does_not_exist(self, client):
         """
         POST /api/auth/signup must return 404 — the endpoint has been removed.
@@ -230,7 +228,6 @@ class TestPublicSignupDisabled:
 
 
 class TestCreateOperator:
-
     def test_owner_can_create_operator(self, client):
         """Authenticated owner creates a new operator → 201 with correct role."""
         payload = {
@@ -248,18 +245,31 @@ class TestCreateOperator:
 
     def test_operator_cannot_create_operator(self, client):
         """Operator calling create-operator → 403 Forbidden."""
-        payload = {"username": "another_driver", "password": "password123", "full_name": "Another Driver"}
-        res = client.post("/api/auth/create-operator", json=payload, headers=operator_headers(client))
+        payload = {
+            "username": "another_driver",
+            "password": "password123",
+            "full_name": "Another Driver",
+        }
+        res = client.post(
+            "/api/auth/create-operator", json=payload, headers=operator_headers(client)
+        )
         assert res.status_code == 403
 
     def test_unauthenticated_cannot_create_operator(self, client):
         """No token → 401."""
-        res = client.post("/api/auth/create-operator", json={"username": "valid_user", "password": "password123", "full_name": "Valid User"})
+        res = client.post(
+            "/api/auth/create-operator",
+            json={"username": "valid_user", "password": "password123", "full_name": "Valid User"},
+        )
         assert res.status_code == 401
 
     def test_create_operator_duplicate_username(self, client):
         """Duplicate username → 400 Bad Request."""
-        payload = {"username": "test_operator", "password": "somepassword", "full_name": "Test Operator"}
+        payload = {
+            "username": "test_operator",
+            "password": "somepassword",
+            "full_name": "Test Operator",
+        }
         res = client.post("/api/auth/create-operator", json=payload, headers=owner_headers(client))
         assert res.status_code == 400
         assert "already taken" in res.json()["detail"]
@@ -297,7 +307,11 @@ class TestCreateOperator:
 
         res_space_pass = client.post(
             "/api/auth/create-operator",
-            json={"username": "sp_pass_driver", "password": "pass word1", "full_name": "Space Pass"},
+            json={
+                "username": "sp_pass_driver",
+                "password": "pass word1",
+                "full_name": "Space Pass",
+            },
             headers=owner_headers(client),
         )
         assert res_space_pass.status_code == 422
@@ -324,7 +338,11 @@ class TestCreateOperator:
         # Create
         create_res = client.post(
             "/api/auth/create-operator",
-            json={"username": "loginable_driver", "password": "driverpass99", "full_name": "Loginable Driver"},
+            json={
+                "username": "loginable_driver",
+                "password": "driverpass99",
+                "full_name": "Loginable Driver",
+            },
             headers=owner_headers(client),
         )
         assert create_res.status_code == 201
@@ -345,7 +363,6 @@ class TestCreateOperator:
 
 
 class TestListOperators:
-
     def test_owner_can_list_operators(self, client):
         """Owner sees a list of active operators."""
         res = client.get("/api/auth/operators", headers=owner_headers(client))

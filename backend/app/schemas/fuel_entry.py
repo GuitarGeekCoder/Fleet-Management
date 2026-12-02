@@ -96,13 +96,6 @@ class FuelEntryCreate(BaseModel):
     vehicle_id: str
     petrol_pump_id: str
     gps_verification_token: str = Field(..., min_length=1)
-    current_odometer: float = Field(
-        ..., gt=0, allow_inf_nan=False, description="Current odometer reading"
-    )
-    fuel_litres: float = Field(
-        ..., gt=0, allow_inf_nan=False, description="Fuel filled in litres"
-    )
-
     # List of attached photos (stored in entry_photos table)
     photos: List[EntryPhotoCreate] = Field(
         ...,
@@ -127,8 +120,6 @@ class FuelEntryCreate(BaseModel):
         return stripped
 
     @field_validator(
-        "current_odometer",
-        "fuel_litres",
         "accuracy_m",
         "latitude",
         "longitude",
@@ -197,6 +188,7 @@ class FuelEntryResponse(BaseModel):
     current_odometer: float
     previous_odometer: float
     fuel_litres: float
+    fuel_amount: Optional[float] = None
 
     distance_km: Optional[float] = None
     mileage_kmpl: Optional[float] = None

@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 
 from app.core.database import SessionLocal
 from app.core.security import get_password_hash
-from app.models import User, Vehicle, PetrolPump
+from app.models import User
 
 # Ensure .env is loaded
 BASE_DIR = Path(__file__).resolve().parent
