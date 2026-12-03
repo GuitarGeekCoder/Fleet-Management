@@ -35,7 +35,7 @@ from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import create_access_token, get_password_hash
 from app.main import app
-from app.models import EntryPhoto, FuelEntry, PetrolPump, UploadedPhoto, User, Vehicle
+from app.models import FuelEntry, PetrolPump, User, Vehicle
 from app.services.storage import (
     ImageTooLargeError,
     ImageValidationError,
@@ -126,7 +126,7 @@ def isolated_env():
             id="v-photo-1",
             vehicle_number="MH-12-PH-9999",
             model="Tata Signa",
-            initial_odometer=10000.0,
+            current_odometer=10000.0,
             is_active=True,
         )
         pump = PetrolPump(
@@ -373,10 +373,9 @@ class TestPhotoUploadAndRetrievalAPI:
         assert op1_res.status_code == 200
         assert op1_res.json()["url"].startswith("https://private-s3.test/")
 
-        # Owner -> 200
+        # Unlinked uploads are not visible to owners until attached to an entry.
         owner_res = client.get(photo_url, headers=isolated_env["owner_headers"])
-        assert owner_res.status_code == 200
-        assert owner_res.json()["url"].startswith("https://private-s3.test/")
+        assert owner_res.status_code == 404
 
 
 class TestFuelEntryPhotoValidationAndConcurrency:
@@ -415,6 +414,7 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         base_payload = {
             "vehicle_id": "v-photo-1",
             "petrol_pump_id": "pump-photo-1",
+            "driver_name": "Test Driver",
             "gps_verification_token": get_gps_token(client, op1_headers),
             "latitude": 18.5204,
             "longitude": 73.8567,
@@ -438,6 +438,7 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         assert res_arbitrary.status_code == 400
 
         # 2. Non-existent photo ID -> 404
+        missing_photo_id = f"op-photo-1--pump-photo-1--FUEL_TANK--{uuid.uuid4()}.jpg"
         res_missing = client.post(
             "/api/fuel-entries/",
             json={
@@ -445,14 +446,14 @@ class TestFuelEntryPhotoValidationAndConcurrency:
                 "photos": [
                     {
                         "photo_type": "FUEL_TANK",
-                        "photo_url": f"/api/fuel-entries/photos/{uuid.uuid4()}",
+                        "photo_id": missing_photo_id,
                     },
-                    {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
+                    {"photo_type": "ODOMETER", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
                     {
                         "photo_type": "PUMP_DISPLAY",
-                        "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"],
+                        "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
                     },
-                    {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                    {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                 ],
             },
             headers=op1_headers,
@@ -465,13 +466,13 @@ class TestFuelEntryPhotoValidationAndConcurrency:
             json={
                 **base_payload,
                 "photos": [
-                    {"photo_type": "FUEL_TANK", "photo_url": op2_photos["FUEL_TANK"]["photo_url"]},
-                    {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
+                    {"photo_type": "FUEL_TANK", "photo_id": op2_photos["FUEL_TANK"]["photo_id"]},
+                    {"photo_type": "ODOMETER", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
                     {
                         "photo_type": "PUMP_DISPLAY",
-                        "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"],
+                        "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
                     },
-                    {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                    {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                 ],
             },
             headers=op1_headers,
@@ -484,13 +485,13 @@ class TestFuelEntryPhotoValidationAndConcurrency:
             json={
                 **base_payload,
                 "photos": [
-                    {"photo_type": "FUEL_TANK", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
-                    {"photo_type": "ODOMETER", "photo_url": op1_photos["FUEL_TANK"]["photo_url"]},
+                    {"photo_type": "FUEL_TANK", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
+                    {"photo_type": "ODOMETER", "photo_id": op1_photos["FUEL_TANK"]["photo_id"]},
                     {
                         "photo_type": "PUMP_DISPLAY",
-                        "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"],
+                        "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
                     },
-                    {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                    {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                 ],
             },
             headers=op1_headers,
@@ -506,13 +507,13 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         valid_payload = {
             **base_payload,
             "photos": [
-                {"photo_type": "FUEL_TANK", "photo_url": op1_photos["FUEL_TANK"]["photo_url"]},
-                {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
+                {"photo_type": "FUEL_TANK", "photo_id": op1_photos["FUEL_TANK"]["photo_id"]},
+                {"photo_type": "ODOMETER", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
                 {
                     "photo_type": "PUMP_DISPLAY",
-                    "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"],
+                    "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
                 },
-                {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
             ],
         }
         res_ok = client.post("/api/fuel-entries/", json=valid_payload, headers=op1_headers)
@@ -520,16 +521,13 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         entry_data = res_ok.json()
         assert entry_data["photo_fuel_tank_url"] == op1_photos["FUEL_TANK"]["photo_url"]
 
-        # Confirm DB tracks is_used=True
+        # Confirm the photo keys are persisted directly on the fuel entry.
         with isolated_env["Session"]() as db:
-            for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
-                row = (
-                    db.query(UploadedPhoto)
-                    .filter(UploadedPhoto.id == op1_photos[ptype]["photo_id"])
-                    .first()
-                )
-                assert row.is_used is True
-                assert row.fuel_entry_id == entry_data["id"]
+            row = db.query(FuelEntry).filter(FuelEntry.id == entry_data["id"]).one()
+            assert row.fuel_tank_photo_key.endswith(op1_photos["FUEL_TANK"]["photo_id"])
+            assert row.odometer_photo_key.endswith(op1_photos["ODOMETER"]["photo_id"])
+            assert row.pump_display_photo_key.endswith(op1_photos["PUMP_DISPLAY"]["photo_id"])
+            assert row.receipt_photo_key.endswith(op1_photos["RECEIPT"]["photo_id"])
 
         # 6. Reuse of already-used photo -> 409
         res_reuse = client.post(
@@ -568,6 +566,7 @@ class TestFuelEntryPhotoValidationAndConcurrency:
                 json={
                     "vehicle_id": "v-photo-1",
                     "petrol_pump_id": "pump-photo-1",
+                    "driver_name": "Test Driver",
                     "gps_verification_token": gps_token,
                     "latitude": 18.5204,
                     "longitude": 73.8567,
@@ -575,17 +574,17 @@ class TestFuelEntryPhotoValidationAndConcurrency:
                     "photos": [
                         {
                             "photo_type": "FUEL_TANK",
-                            "photo_url": op1_photos["FUEL_TANK"]["photo_url"],
+                            "photo_id": op1_photos["FUEL_TANK"]["photo_id"],
                         },
                         {
                             "photo_type": "ODOMETER",
-                            "photo_url": op1_photos["ODOMETER"]["photo_url"],
+                            "photo_id": op1_photos["ODOMETER"]["photo_id"],
                         },
                         {
                             "photo_type": "PUMP_DISPLAY",
-                            "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"],
+                            "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
                         },
-                        {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                        {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                     ],
                 },
                 headers=op1_headers,
@@ -603,4 +602,4 @@ class TestFuelEntryPhotoValidationAndConcurrency:
 
         with isolated_env["Session"]() as db:
             assert db.query(FuelEntry).count() == 1
-            assert db.query(EntryPhoto).count() == 4
+            assert len(db.query(FuelEntry).one().fuel_tank_photo_key) > 0

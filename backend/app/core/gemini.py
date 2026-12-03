@@ -13,13 +13,13 @@ MODEL_PROMPT = (
     "Read these labeled fuel-entry photos. Extract only: the dashboard's cumulative "
     "lifetime odometer (never trip/service counters); "
     "pump total amount and dispensed volume; receipt total amount and dispensed volume. "
-    "The FUEL_TANK image is supporting evidence only; do not read or match a number plate. "
+    "Do not read or match a number plate. "
     "Use the pump's total, not unit price. Copy values; do not calculate or guess. "
     "Return numeric readings as unquoted JSON numbers without units or separators; "
     "use null if unclear. Return only compact JSON with keys "
     "odometer, pump_amount, pump_volume, receipt_amount, receipt_volume."
 )
-PHOTO_TYPES = ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+PHOTO_TYPES = ("ODOMETER", "PUMP_DISPLAY", "RECEIPT")
 COMPARISON_TOLERANCE = 0.01
 
 

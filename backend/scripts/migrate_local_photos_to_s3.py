@@ -1,18 +1,20 @@
 """One-time migration for historical local fuel-entry photos.
 
 Run from the backend directory after configuring private S3 access:
-    python scripts/migrate_local_photos_to_s3.py --upload-dir ./uploads
+    python -m scripts.migrate_local_photos_to_s3 --upload-dir ./uploads
 """
 
 import argparse
 import mimetypes
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
+from sqlalchemy import text
+
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.models import EntryPhoto, FuelEntry, UploadedPhoto
 from app.services.storage import delete_image, save_image
 
 
@@ -52,16 +54,32 @@ def migrate(upload_dir: Path) -> tuple[int, int]:
     db = SessionLocal()
     try:
         local_uploads = (
-            db.query(UploadedPhoto)
-            .filter(UploadedPhoto.storage_type != "s3")
-            .order_by(UploadedPhoto.id)
+            db.execute(
+                text(
+                    """
+                SELECT id, storage_reference
+                FROM uploaded_photos
+                WHERE storage_type != 's3'
+                ORDER BY id
+                """
+                )
+            )
+            .mappings()
             .all()
         )
         for photo in local_uploads:
             saved = _upload_legacy_file(upload_dir, photo.storage_reference, photo.id)
-            photo.storage_type = "s3"
-            photo.storage_reference = saved["storage_reference"]
             try:
+                db.execute(
+                    text(
+                        """
+                        UPDATE uploaded_photos
+                        SET storage_type = 's3', storage_reference = :storage_reference
+                        WHERE id = :id
+                        """
+                    ),
+                    {"id": photo.id, "storage_reference": saved["storage_reference"]},
+                )
                 db.commit()
             except Exception:
                 db.rollback()
@@ -70,33 +88,68 @@ def migrate(upload_dir: Path) -> tuple[int, int]:
             migrated_uploaded += 1
 
         legacy_entries = (
-            db.query(EntryPhoto)
-            .filter(EntryPhoto.uploaded_photo_id.is_(None))
-            .order_by(EntryPhoto.id)
+            db.execute(
+                text(
+                    """
+                SELECT ep.id, ep.fuel_entry_id, ep.photo_type, ep.photo_url, ep.created_at,
+                       fe.operator_id, fe.petrol_pump_id
+                FROM entry_photos AS ep
+                JOIN fuel_entries AS fe ON fe.id = ep.fuel_entry_id
+                WHERE ep.uploaded_photo_id IS NULL
+                ORDER BY ep.id
+                """
+                )
+            )
+            .mappings()
             .all()
         )
         for entry_photo in legacy_entries:
-            entry = db.query(FuelEntry).filter(FuelEntry.id == entry_photo.fuel_entry_id).one()
             photo_id = str(uuid.uuid4())
             saved = _upload_legacy_file(upload_dir, entry_photo.photo_url, photo_id)
-            uploaded = UploadedPhoto(
-                id=photo_id,
-                uploader_id=entry.operator_id,
-                petrol_pump_id=entry.petrol_pump_id,
-                photo_type=entry_photo.photo_type,
-                storage_type="s3",
-                storage_reference=saved["storage_reference"],
-                content_type=saved["content_type"],
-                size_bytes=saved["size_bytes"],
-                is_used=True,
-                fuel_entry_id=entry.id,
-                used_at=entry_photo.created_at,
-            )
-            entry_photo.uploaded_photo = uploaded
-            entry_photo.photo_url = (
-                f"{settings.API_PREFIX.rstrip('/')}/fuel-entries/photos/{photo_id}"
-            )
+            photo_url = f"{settings.API_PREFIX.rstrip('/')}/fuel-entries/photos/{photo_id}"
             try:
+                db.execute(
+                    text(
+                        """
+                        INSERT INTO uploaded_photos (
+                            id, uploader_id, petrol_pump_id, photo_type, storage_type,
+                            storage_reference, content_type, size_bytes, is_used,
+                            fuel_entry_id, used_at, created_at
+                        ) VALUES (
+                            :id, :uploader_id, :petrol_pump_id, :photo_type, 's3',
+                            :storage_reference, :content_type, :size_bytes, :is_used,
+                            :fuel_entry_id, :used_at, :created_at
+                        )
+                        """
+                    ),
+                    {
+                        "id": photo_id,
+                        "uploader_id": entry_photo.operator_id,
+                        "petrol_pump_id": entry_photo.petrol_pump_id,
+                        "photo_type": entry_photo.photo_type,
+                        "storage_reference": saved["storage_reference"],
+                        "content_type": saved["content_type"],
+                        "size_bytes": saved["size_bytes"],
+                        "is_used": True,
+                        "fuel_entry_id": entry_photo.fuel_entry_id,
+                        "used_at": entry_photo.created_at,
+                        "created_at": datetime.now(timezone.utc),
+                    },
+                )
+                db.execute(
+                    text(
+                        """
+                        UPDATE entry_photos
+                        SET uploaded_photo_id = :uploaded_photo_id, photo_url = :photo_url
+                        WHERE id = :id
+                        """
+                    ),
+                    {
+                        "id": entry_photo.id,
+                        "uploaded_photo_id": photo_id,
+                        "photo_url": photo_url,
+                    },
+                )
                 db.commit()
             except Exception:
                 db.rollback()

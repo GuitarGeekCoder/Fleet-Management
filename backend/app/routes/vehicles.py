@@ -8,12 +8,12 @@ Routes for querying fleet vehicles and their current odometer status:
 
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.mileage import get_previous_valid_odometer
-from app.models import Vehicle
+from app.models import FuelEntry, Vehicle
 from app.schemas.vehicle import PreviousOdometerResponse, VehicleResponse, VehicleCreate
 from app.routes.deps import get_current_user, get_current_owner
 
@@ -30,13 +30,22 @@ def list_vehicles(db: Session = Depends(get_db), current_user=Depends(get_curren
     results = []
     for v in vehicles:
         latest_odo = get_previous_valid_odometer(db, v)
+        has_entries = (
+            db.query(FuelEntry.id)
+            .filter(
+                FuelEntry.vehicle_id == v.id,
+                or_(FuelEntry.status.is_(None), FuelEntry.status != "REJECTED"),
+            )
+            .first()
+            is not None
+        )
         results.append(
             {
                 "id": v.id,
                 "vehicle_number": v.vehicle_number,
                 "model": v.model,
-                "initial_odometer": v.initial_odometer,
-                "latest_odometer": latest_odo,
+                "current_odometer": latest_odo,
+                "latest_odometer": latest_odo if has_entries else None,
                 "is_active": v.is_active,
                 "created_at": v.created_at,
             }
@@ -75,7 +84,7 @@ def create_vehicle(
     vehicle_in: VehicleCreate, db: Session = Depends(get_db), owner=Depends(get_current_owner)
 ):
     """
-    Adds a new vehicle to the fleet with an initial odometer reading.
+    Adds a new vehicle to the fleet with its current odometer reading.
     Restricted to Owners.
     """
     existing = (
@@ -100,8 +109,8 @@ def create_vehicle(
         "id": vehicle.id,
         "vehicle_number": vehicle.vehicle_number,
         "model": vehicle.model,
-        "initial_odometer": vehicle.initial_odometer,
-        "latest_odometer": vehicle.initial_odometer,
+        "current_odometer": vehicle.current_odometer,
+        "latest_odometer": None,
         "is_active": vehicle.is_active,
         "created_at": vehicle.created_at,
     }

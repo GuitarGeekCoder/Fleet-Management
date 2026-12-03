@@ -26,7 +26,7 @@ from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
-from app.models import AuditLog, FuelEntry, PetrolPump, User, Vehicle
+from app.models import FuelEntry, PetrolPump, User, Vehicle
 
 
 def make_jpeg_bytes() -> bytes:
@@ -53,7 +53,7 @@ def concurrent_env(tmp_path, monkeypatch):
             id="conc-op", username="conc_op", password_hash="h", role="operator", is_active=True
         )
         vehicle = Vehicle(
-            id="conc-veh", vehicle_number="MH-12-CONC-1", initial_odometer=10000.0, is_active=True
+            id="conc-veh", vehicle_number="MH-12-CONC-1", current_odometer=10000.0, is_active=True
         )
         pump = PetrolPump(
             id="conc-pump",
@@ -139,6 +139,7 @@ def test_concurrent_same_odometer_submissions_for_vehicle(concurrent_env, monkey
             json={
                 "vehicle_id": "conc-veh",
                 "petrol_pump_id": "conc-pump",
+                "driver_name": "Test Driver",
                 "gps_verification_token": token,
                 "latitude": 18.5204,
                 "longitude": 73.8567,
@@ -181,6 +182,7 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env,
             json={
                 "vehicle_id": "conc-veh",
                 "petrol_pump_id": "conc-pump",
+                "driver_name": "Test Driver",
                 "gps_verification_token": gps_token,
                 "latitude": 18.5204,
                 "longitude": 73.8567,
@@ -199,7 +201,7 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env,
     assert second_entry["mileage_kmpl"] == 10.0
     assert third_entry["mileage_kmpl"] == 5.0
     assert third_entry["previous_odometer"] == 10600.0
-    assert third_entry["distance_km"] == 200.0
+    assert third_entry["kms_driven"] == 200.0
 
     previous = client.get("/api/vehicles/conc-veh/previous-odometer", headers=op_headers)
     assert previous.status_code == 200
@@ -214,8 +216,7 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env,
 
     with TestingSession() as db:
         recalculated = db.query(FuelEntry).filter(FuelEntry.id == third_entry["id"]).one()
-        assert recalculated.previous_odometer == 10500.0
-        assert recalculated.distance_km == 300.0
+        assert recalculated.kms_driven == 300.0
         assert recalculated.mileage_kmpl == 7.5
         assert (
             db.query(FuelEntry).filter(FuelEntry.id == first_entry["id"]).one().status == "PENDING"
@@ -244,6 +245,7 @@ def test_concurrent_owner_verification_only_succeeds_once(concurrent_env, monkey
         json={
             "vehicle_id": "conc-veh",
             "petrol_pump_id": "conc-pump",
+            "driver_name": "Test Driver",
             "gps_verification_token": gps_token,
             "latitude": 18.5204,
             "longitude": 73.8567,
@@ -273,8 +275,9 @@ def test_concurrent_owner_verification_only_succeeds_once(concurrent_env, monkey
     assert statuses == [200, 409], f"Expected [200, 409], got {[r1.status_code, r2.status_code]}"
 
     with TestingSession() as db:
-        logs = db.query(AuditLog).filter(AuditLog.fuel_entry_id == entry_id).all()
-        assert len(logs) == 2  # CREATED + exactly one review action
+        reviewed_entry = db.query(FuelEntry).filter(FuelEntry.id == entry_id).one()
+        assert reviewed_entry.status in {"APPROVED", "REJECTED"}
+        assert reviewed_entry.reviewed_by == "conc-owner"
 
 
 class TestAlembicMigrations:
@@ -285,7 +288,7 @@ class TestAlembicMigrations:
         cfg.set_main_option("sqlalchemy.url", db_url)
         return cfg
 
-    def test_alembic_upgrade_downgrade_sqlite(self, tmp_path, monkeypatch):
+    def test_alembic_upgrade_sqlite_to_four_table_schema(self, tmp_path, monkeypatch):
         db_file = tmp_path / "alembic_check.db"
         db_url = f"sqlite:///{db_file}"
         monkeypatch.setattr(settings, "DATABASE_URL", db_url)
@@ -299,15 +302,6 @@ class TestAlembicMigrations:
                 text(
                     "INSERT INTO users (id, username, password_hash, role) "
                     "VALUES ('legacy-owner', 'legacy_owner', 'hash', 'owner')"
-                )
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO uploaded_photos "
-                    "(id, uploader_id, photo_type, storage_type, storage_reference, "
-                    "content_type, size_bytes, is_used, created_at) "
-                    "VALUES ('legacy-photo', 'legacy-owner', 'PLATE', 'local', "
-                    "'legacy.jpg', 'image/jpeg', 10, 0, '2026-01-01 00:00:00')"
                 )
             )
             connection.execute(
@@ -326,6 +320,24 @@ class TestAlembicMigrations:
             )
             connection.execute(
                 text(
+                    "INSERT INTO uploaded_photos "
+                    "(id, uploader_id, photo_type, storage_type, storage_reference, "
+                    "content_type, size_bytes, is_used, created_at) "
+                    "VALUES ('legacy-photo', 'legacy-owner', 'PLATE', 'local', "
+                    "'legacy.jpg', 'image/jpeg', 10, 0, '2026-01-01 00:00:00')"
+                )
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO uploaded_photos "
+                    "(id, uploader_id, petrol_pump_id, photo_type, storage_type, "
+                    "storage_reference, content_type, size_bytes, is_used, created_at) "
+                    "VALUES ('legacy-tank', 'legacy-owner', 'legacy-pump', 'PLATE', 's3', "
+                    "'fuel-photos/legacy-tank.jpg', 'image/jpeg', 10, 1, '2026-01-01 00:00:00')"
+                )
+            )
+            connection.execute(
+                text(
                     "INSERT INTO fuel_entries "
                     "(id, vehicle_id, petrol_pump_id, operator_id, current_odometer, "
                     "previous_odometer, fuel_litres, is_full_tank, distance_km, "
@@ -340,62 +352,66 @@ class TestAlembicMigrations:
                     "1400, 1250, 20, 0, 150, NULL, 'APPROVED', '2026-01-05 00:00:00')"
                 )
             )
+            connection.execute(
+                text(
+                    "INSERT INTO entry_photos "
+                    "(id, fuel_entry_id, photo_type, photo_url, created_at, uploaded_photo_id) "
+                    "VALUES ('legacy-entry-photo', 'legacy-entry-1', 'PLATE', "
+                    "'/api/fuel-entries/photos/legacy-tank', '2026-01-02 00:00:00', 'legacy-tank')"
+                )
+            )
         engine.dispose()
 
         command.upgrade(cfg, "head")
         engine = create_engine(db_url)
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
-        assert {
-            "users",
-            "vehicles",
-            "petrol_pumps",
-            "fuel_entries",
-            "entry_photos",
-            "uploaded_photos",
-            "audit_logs",
-        } <= tables
+        assert tables == {"users", "vehicles", "petrol_pumps", "fuel_entries", "alembic_version"}
 
         fuel_cols = {col["name"] for col in inspector.get_columns("fuel_entries")}
-        assert {
-            "ocr_odometer_status",
-            "ocr_odometer_value",
-            "ocr_fuel_status",
-            "ocr_fuel_value",
-            "needs_manual_review",
-            "ocr_notes",
-        } <= fuel_cols
-        assert "fuel_amount" in fuel_cols
-        assert "is_full_tank" not in fuel_cols
-        assert "legacy_is_full_tank" in fuel_cols
-
-        uploaded_cols = {col["name"] for col in inspector.get_columns("uploaded_photos")}
-        assert {
+        assert fuel_cols == {
             "id",
-            "uploader_id",
+            "vehicle_id",
             "petrol_pump_id",
-            "photo_type",
-            "storage_reference",
-            "is_used",
-        } <= uploaded_cols
-        storage_default = next(
-            col["default"]
-            for col in inspector.get_columns("uploaded_photos")
-            if col["name"] == "storage_type"
-        )
-        assert "s3" in storage_default
+            "operator_id",
+            "reviewed_by",
+            "driver_name",
+            "fuel_tank_photo_key",
+            "odometer_photo_key",
+            "pump_display_photo_key",
+            "receipt_photo_key",
+            "current_odometer",
+            "fuel_litres",
+            "fuel_amount",
+            "kms_driven",
+            "mileage_kmpl",
+            "latitude",
+            "longitude",
+            "accuracy_m",
+            "distance_from_pump_m",
+            "status",
+            "rejection_reason",
+            "reviewed_at",
+            "created_at",
+        }
+        assert {col["name"] for col in inspector.get_columns("vehicles")} == {
+            "id",
+            "vehicle_number",
+            "model",
+            "current_odometer",
+            "is_active",
+            "created_at",
+        }
+        assert "uq_fuel_entries_fuel_tank_photo_key" in {
+            constraint["name"] for constraint in inspector.get_unique_constraints("fuel_entries")
+        }
+
         with engine.connect() as connection:
-            assert (
-                connection.execute(
-                    text("SELECT storage_type FROM uploaded_photos WHERE id = 'legacy-photo'")
-                ).scalar_one()
-                == "local"
-            )
             legacy_entries = (
                 connection.execute(
                     text(
-                        "SELECT id, previous_odometer, distance_km, mileage_kmpl, "
-                        "legacy_is_full_tank FROM fuel_entries "
+                        "SELECT id, kms_driven, mileage_kmpl, fuel_tank_photo_key "
+                        "FROM fuel_entries "
                         "ORDER BY current_odometer"
                     )
                 )
@@ -404,27 +420,22 @@ class TestAlembicMigrations:
             )
             assert [
                 (
-                    row["previous_odometer"],
-                    row["distance_km"],
+                    row["kms_driven"],
                     row["mileage_kmpl"],
                 )
                 for row in legacy_entries
             ] == [
-                (1000.0, 100.0, 10.0),
-                (1100.0, 100.0, 5.0),
-                (1200.0, 50.0, None),
-                (1200.0, 200.0, 10.0),
+                (100.0, 10.0),
+                (100.0, 5.0),
+                (50.0, None),
+                (200.0, 10.0),
             ]
-            assert legacy_entries[0]["legacy_is_full_tank"] == 1
-            assert legacy_entries[1]["legacy_is_full_tank"] == 0
+            assert legacy_entries[0]["fuel_tank_photo_key"] == "fuel-photos/legacy-tank.jpg"
+            current_odometer = connection.execute(
+                text("SELECT current_odometer FROM vehicles WHERE id = 'legacy-vehicle'")
+            ).scalar_one()
+            assert current_odometer == 1400.0
         engine.dispose()
-
-        command.downgrade(cfg, "base")
-        engine = create_engine(db_url)
-        assert set(inspect(engine).get_table_names()) == {"alembic_version"}
-        engine.dispose()
-
-        command.upgrade(cfg, "head")
 
     def test_alembic_postgresql_offline_sql_generation(self, monkeypatch, capsys):
         pg_url = "postgresql+psycopg2://postgres:password@localhost:5432/vehicle_management"
@@ -436,9 +447,9 @@ class TestAlembicMigrations:
         captured = capsys.readouterr().out
         assert "CREATE TABLE uploaded_photos" in captured
         assert "uq_petrol_pumps_name_ci" in captured
-        assert "needs_manual_review" in captured
+        assert "RENAME distance_km TO kms_driven" in captured
         assert "petrol_pump_id" in captured
-        assert "legacy_is_full_tank" in captured
+        assert "DROP TABLE uploaded_photos" in captured
 
     def test_live_postgresql_migrations_when_configured(self, monkeypatch):
         pg_url = os.getenv("POSTGRES_TEST_DATABASE_URL")
@@ -449,8 +460,13 @@ class TestAlembicMigrations:
 
         monkeypatch.setattr(settings, "DATABASE_URL", pg_url)
         cfg = self._make_alembic_config(pg_url)
-        command.downgrade(cfg, "base")
         command.upgrade(cfg, "head")
         engine = create_engine(pg_url)
-        assert "uploaded_photos" in inspect(engine).get_table_names()
+        assert set(inspect(engine).get_table_names()) == {
+            "users",
+            "vehicles",
+            "petrol_pumps",
+            "fuel_entries",
+            "alembic_version",
+        }
         engine.dispose()

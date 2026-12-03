@@ -20,8 +20,8 @@ class UploadedPhotoResponse(BaseModel):
 class EntryPhotoBase(BaseModel):
     photo_type: str = Field(
         ...,
-        pattern="^(PLATE|FUEL_TANK|ODOMETER|PUMP_DISPLAY|RECEIPT)$",
-        description="Photo type; PLATE is accepted for historical entries only",
+        pattern="^(FUEL_TANK|ODOMETER|PUMP_DISPLAY|RECEIPT|VEHICLE_EVIDENCE)$",
+        description="Evidence photo type; VEHICLE_EVIDENCE identifies a historical vehicle photo",
     )
     photo_url: str = Field(
         ...,
@@ -47,7 +47,7 @@ class EntryPhotoCreate(BaseModel):
     )
     photo_id: Optional[str] = Field(
         default=None,
-        description="UUID of the uploaded photo returned by /upload-photo",
+        description="Photo reference returned by /upload-photo",
     )
     photo_url: Optional[str] = Field(
         default=None,
@@ -95,8 +95,9 @@ class EntryPhotoResponse(EntryPhotoBase):
 class FuelEntryCreate(BaseModel):
     vehicle_id: str
     petrol_pump_id: str
+    driver_name: str = Field(..., min_length=1)
     gps_verification_token: str = Field(..., min_length=1)
-    # List of attached photos (stored in entry_photos table)
+    # Uploaded photos are attached to the fuel entry as direct S3 object keys.
     photos: List[EntryPhotoCreate] = Field(
         ...,
         min_length=4,
@@ -111,7 +112,7 @@ class FuelEntryCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    @field_validator("vehicle_id", "petrol_pump_id", "gps_verification_token")
+    @field_validator("vehicle_id", "petrol_pump_id", "driver_name", "gps_verification_token")
     @classmethod
     def validate_required_non_blank_strings(cls, v: str) -> str:
         stripped = v.strip()
@@ -184,22 +185,25 @@ class FuelEntryResponse(BaseModel):
     vehicle_id: str
     petrol_pump_id: str
     operator_id: str
+    reviewed_by: Optional[str] = None
+    driver_name: Optional[str] = None
+    fuel_tank_photo_key: Optional[str] = None
+    odometer_photo_key: Optional[str] = None
+    pump_display_photo_key: Optional[str] = None
+    receipt_photo_key: Optional[str] = None
 
     current_odometer: float
-    previous_odometer: float
+    previous_odometer: Optional[float] = None
     fuel_litres: float
     fuel_amount: Optional[float] = None
 
-    distance_km: Optional[float] = None
+    kms_driven: Optional[float] = None
     mileage_kmpl: Optional[float] = None
 
-    # Relational list of photos from the entry_photos table
-    photos: List[EntryPhotoResponse] = []
+    photos: List[EntryPhotoResponse] = Field(default_factory=list)
 
-    # Convenience shortcuts populated from the photos list for easy UI binding
     photo_fuel_tank_url: Optional[str] = None
-    # Kept for historical entries uploaded before fuel-tank photos replaced plate photos.
-    photo_plate_url: Optional[str] = None
+    photo_vehicle_evidence_url: Optional[str] = None
     photo_odometer_url: Optional[str] = None
     photo_receipt_url: Optional[str] = None
     photo_pump_display_url: Optional[str] = None
@@ -210,16 +214,8 @@ class FuelEntryResponse(BaseModel):
     distance_from_pump_m: Optional[float] = None
     is_location_verified: bool
 
-    ocr_odometer_status: Optional[str] = None
-    ocr_odometer_value: Optional[float] = None
-    ocr_fuel_status: Optional[str] = None
-    ocr_fuel_value: Optional[float] = None
-    needs_manual_review: bool = False
-    ocr_notes: Optional[str] = None
-
     status: str
     rejection_reason: Optional[str] = None
-    reviewed_by: Optional[str] = None
     reviewed_at: Optional[datetime] = None
     created_at: datetime
 

@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.main import app
-from app.models import FuelEntry, PetrolPump, UploadedPhoto, User, Vehicle
+from app.models import FuelEntry, PetrolPump, User, Vehicle
 
 
 def make_image_bytes():
@@ -44,7 +44,7 @@ def gemini_client(monkeypatch):
             id="gemini-op", username="gemini_op", password_hash="h", role="operator", is_active=True
         )
         vehicle = Vehicle(
-            id="gemini-veh", vehicle_number="MP-12-H-0497", initial_odometer=44000.0, is_active=True
+            id="gemini-veh", vehicle_number="MP-12-H-0497", current_odometer=44000.0, is_active=True
         )
         pump = PetrolPump(
             id="gemini-pump",
@@ -118,6 +118,7 @@ def _submit_with_images(client, op_headers):
         json={
             "vehicle_id": "gemini-veh",
             "petrol_pump_id": "gemini-pump",
+            "driver_name": "Test Driver",
             "gps_verification_token": gps_token,
             "latitude": 18.5204,
             "longitude": 73.8567,
@@ -153,16 +154,18 @@ def test_submission_uses_gemini_readings_and_owner_reviews(gemini_client, monkey
     assert data["fuel_amount"] == 2550.25
     assert data["status"] == "PENDING"
     assert len(calls) == 1
-    assert set(calls[0]) == {"FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
+    assert set(calls[0]) == {"ODOMETER", "PUMP_DISPLAY", "RECEIPT"}
     assert all(
         image_bytes and mime_type == "image/png" for image_bytes, mime_type in calls[0].values()
     )
 
     with testing_session() as db:
         assert db.query(FuelEntry).count() == 1
-        uploaded = db.query(UploadedPhoto).all()
-        assert len(uploaded) == 4
-        assert all(photo.is_used and photo.fuel_entry_id == data["id"] for photo in uploaded)
+        entry = db.query(FuelEntry).one()
+        assert entry.fuel_tank_photo_key
+        assert entry.odometer_photo_key
+        assert entry.pump_display_photo_key
+        assert entry.receipt_photo_key
 
     detail = client.get(f"/api/fuel-entries/{data['id']}", headers=owner_headers)
     assert detail.status_code == 200
@@ -190,7 +193,6 @@ def test_submission_rejects_receipt_that_disagrees_with_pump(gemini_client, monk
     assert "RECEIPT photo: total amount does not match PUMP_DISPLAY." in response.json()["detail"]
     with testing_session() as db:
         assert db.query(FuelEntry).count() == 0
-        assert not any(photo.is_used for photo in db.query(UploadedPhoto).all())
 
 
 def test_submission_returns_clear_error_when_gemini_times_out(gemini_client, monkeypatch):

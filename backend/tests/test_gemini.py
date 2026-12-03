@@ -90,7 +90,9 @@ def test_extract_requests_compact_json_from_one_labeled_image_set(monkeypatch):
     assert extract_fuel_readings(images) == {"odometer": 45600}
     assert len(calls) == 1
     assert calls[0]["model"] == "gemini-test"
-    assert len(calls[0]["contents"]) == 9
+    assert len(gemini.PHOTO_TYPES) == 3
+    assert "FUEL_TANK" not in gemini.PHOTO_TYPES
+    assert len(calls[0]["contents"]) == 7
     assert calls[0]["config"].response_mime_type == "application/json"
     assert calls[0]["config"].max_output_tokens == 128
     assert isinstance(calls[0]["contents"][2], types.Part)

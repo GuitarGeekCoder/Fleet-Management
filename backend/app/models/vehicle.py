@@ -12,6 +12,6 @@ class Vehicle(Base):
         String, unique=True, index=True, nullable=False
     )  # e.g., "MH-12-AB-1234"
     model = Column(String, nullable=True)  # e.g., "Tata Prima 4028.S"
-    initial_odometer = Column(Float, default=0.0, nullable=False)
+    current_odometer = Column(Float, default=0.0, nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))

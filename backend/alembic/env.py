@@ -26,7 +26,7 @@ from app.core.config import settings  # noqa: E402
 # Import ALL models so their Table objects are registered on Base.metadata.
 # Without this, autogenerate won't see any tables.
 from app.core.database import Base  # noqa: E402
-import app.models  # noqa: F401, E402  — registers User, Vehicle, PetrolPump, FuelEntry, EntryPhoto, AuditLog
+import app.models  # noqa: F401, E402  — registers the four current database models
 
 # ---------------------------------------------------------------------------
 # 2. Standard Alembic boilerplate

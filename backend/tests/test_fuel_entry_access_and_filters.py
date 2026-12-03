@@ -161,13 +161,13 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
 
         v1 = Vehicle(
             vehicle_number="MH-12-TEST-1",
-            initial_odometer=1000.0,
+            current_odometer=1000.0,
             is_active=True,
         )
 
         v2 = Vehicle(
             vehicle_number="MH-12-TEST-2",
-            initial_odometer=2000.0,
+            current_odometer=2000.0,
             is_active=True,
         )
 
@@ -195,8 +195,9 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
             vehicle_id=v1_id,
             petrol_pump_id=p1_id,
             operator_id=op1_id,
+            driver_name="Operator One",
             current_odometer=1000.0,
-            previous_odometer=1000.0,
+            kms_driven=0.0,
             fuel_litres=50.0,
             status="APPROVED",
         )
@@ -205,8 +206,9 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
             vehicle_id=v2_id,
             petrol_pump_id=p1_id,
             operator_id=op2_id,
+            driver_name="Operator Two",
             current_odometer=2000.0,
-            previous_odometer=2000.0,
+            kms_driven=0.0,
             fuel_litres=50.0,
             status="APPROVED",
         )
@@ -232,6 +234,7 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
         json={
             "vehicle_id": v1_id,
             "petrol_pump_id": p1_id,
+            "driver_name": "Driver One",
             "gps_verification_token": op1_gps_token,
             "latitude": 18.5001,
             "longitude": 73.8001,
@@ -246,6 +249,7 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
     )
 
     assert res1.status_code == 201, res1.text
+    assert res1.json()["driver_name"] == "Driver One"
 
     entry1_id = res1.json()["id"]
 
@@ -256,6 +260,7 @@ def test_operator_access_restrictions(isolated_client, monkeypatch):
         json={
             "vehicle_id": v2_id,
             "petrol_pump_id": p1_id,
+            "driver_name": "Driver Two",
             "gps_verification_token": op2_gps_token,
             "latitude": 18.5001,
             "longitude": 73.8001,
@@ -364,13 +369,13 @@ def test_dashboard_filters(isolated_client):
 
         v1 = Vehicle(
             vehicle_number="MH-14-FLT-1",
-            initial_odometer=1000.0,
+            current_odometer=1000.0,
             is_active=True,
         )
 
         v2 = Vehicle(
             vehicle_number="MH-14-FLT-2",
-            initial_odometer=2000.0,
+            current_odometer=2000.0,
             is_active=True,
         )
 
@@ -401,8 +406,9 @@ def test_dashboard_filters(isolated_client):
             vehicle_id=v1.id,
             petrol_pump_id=p1.id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=1200.0,
-            previous_odometer=1000.0,
+            kms_driven=0.0,
             fuel_litres=25.0,
             status="APPROVED",
             created_at=t0,
@@ -412,8 +418,9 @@ def test_dashboard_filters(isolated_client):
             vehicle_id=v1.id,
             petrol_pump_id=p2.id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=1400.0,
-            previous_odometer=1200.0,
+            kms_driven=200.0,
             fuel_litres=30.0,
             status="PENDING",
             created_at=t1,
@@ -423,8 +430,9 @@ def test_dashboard_filters(isolated_client):
             vehicle_id=v2.id,
             petrol_pump_id=p1.id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=2300.0,
-            previous_odometer=2000.0,
+            kms_driven=0.0,
             fuel_litres=40.0,
             status="REJECTED",
             rejection_reason="Bad photo",
@@ -515,7 +523,7 @@ def test_schema_validations_over_http(isolated_client):
 
         v = Vehicle(
             vehicle_number="MH-12-HTTP-1",
-            initial_odometer=1000.0,
+            current_odometer=1000.0,
             is_active=True,
         )
 
@@ -541,6 +549,7 @@ def test_schema_validations_over_http(isolated_client):
     base_payload = {
         "vehicle_id": v_id,
         "petrol_pump_id": p_id,
+        "driver_name": "Test Driver",
         "gps_verification_token": gps_token,
         "current_odometer": 1200.0,
         "fuel_litres": 30.0,

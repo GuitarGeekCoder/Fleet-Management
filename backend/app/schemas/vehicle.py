@@ -11,7 +11,7 @@ VEHICLE_NUMBER_REGEX = re.compile(
 class VehicleBase(BaseModel):
     vehicle_number: str = Field(..., min_length=1, max_length=50)
     model: Optional[str] = Field(default=None, max_length=100)
-    initial_odometer: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    current_odometer: float = Field(default=0.0, ge=0, allow_inf_nan=False)
 
 
 class VehicleCreate(VehicleBase):

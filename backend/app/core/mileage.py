@@ -18,7 +18,7 @@ def get_previous_valid_odometer(db: Session, vehicle: Vehicle) -> float:
         .order_by(FuelEntry.created_at.desc(), FuelEntry.id.desc())
         .first()
     )
-    return latest_entry.current_odometer if latest_entry else vehicle.initial_odometer
+    return latest_entry.current_odometer if latest_entry else vehicle.current_odometer
 
 
 def calculate_mileage(

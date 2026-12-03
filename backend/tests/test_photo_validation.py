@@ -19,6 +19,7 @@ def make_payload(photos):
     return {
         "vehicle_id": "vehicle-1",
         "petrol_pump_id": "pump-1",
+        "driver_name": "Test Driver",
         "gps_verification_token": "test-gps-token",
         "latitude": 23.2599,
         "longitude": 77.4126,
@@ -29,12 +30,22 @@ def make_payload(photos):
 
 def test_valid_photo_types_requires_four_distinct_categories():
     entry = FuelEntryCreate(**make_payload(photo_items()))
+    assert entry.driver_name == "Test Driver"
     assert {photo.photo_type for photo in entry.photos} == {
         "FUEL_TANK",
         "ODOMETER",
         "PUMP_DISPLAY",
         "RECEIPT",
     }
+
+
+@pytest.mark.parametrize("driver_name", ["", "   "])
+def test_driver_name_must_not_be_blank(driver_name):
+    payload = make_payload(photo_items())
+    payload["driver_name"] = driver_name
+
+    with pytest.raises(ValidationError):
+        FuelEntryCreate(**payload)
 
 
 def test_number_plate_photo_type_is_not_accepted():
@@ -45,15 +56,15 @@ def test_number_plate_photo_type_is_not_accepted():
         FuelEntryCreate(**make_payload(photos))
 
 
-def test_legacy_plate_photo_is_supported_in_historical_responses():
+def test_legacy_vehicle_evidence_photo_is_supported_in_historical_responses():
     response = EntryPhotoResponse(
         id="legacy-photo",
-        photo_type="PLATE",
-        photo_url="https://example.test/legacy-plate.jpg",
+        photo_type="VEHICLE_EVIDENCE",
+        photo_url="https://example.test/legacy-vehicle.jpg",
         created_at=datetime.now(),
     )
 
-    assert response.photo_type == "PLATE"
+    assert response.photo_type == "VEHICLE_EVIDENCE"
 
 
 @pytest.mark.parametrize(

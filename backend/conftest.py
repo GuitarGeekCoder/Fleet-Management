@@ -30,7 +30,12 @@ def private_s3_test_client(monkeypatch):
             objects[kwargs["Key"]] = kwargs["Body"]
 
         def get_object(self, **kwargs):
-            return {"Body": Body(objects[kwargs["Key"]])}
+            key = kwargs["Key"]
+            if key not in objects:
+                error = RuntimeError("Object not found")
+                error.response = {"Error": {"Code": "NoSuchKey"}}
+                raise error
+            return {"Body": Body(objects[key])}
 
         def delete_object(self, **kwargs):
             objects.pop(kwargs["Key"], None)

@@ -120,7 +120,7 @@ export default function OwnerFuelEntryDetailPage() {
     if (!entry) return {};
     const map = {
       FUEL_TANK: entry.photo_fuel_tank_url || null,
-      PLATE: entry.photo_plate_url || null,
+      VEHICLE_EVIDENCE: entry.photo_vehicle_evidence_url || null,
       ODOMETER: entry.photo_odometer_url || null,
       PUMP_DISPLAY: entry.photo_pump_display_url || null,
       RECEIPT: entry.photo_receipt_url || null,
@@ -135,11 +135,11 @@ export default function OwnerFuelEntryDetailPage() {
     return map;
   }, [entry]);
   const hasFuelTankPhoto = Boolean(photoMap.FUEL_TANK);
-  const fuelTankPhotoUrl = photoMap.FUEL_TANK || photoMap.PLATE;
+  const fuelTankPhotoUrl = photoMap.FUEL_TANK || photoMap.VEHICLE_EVIDENCE;
   const fuelTankPhotoLabel = hasFuelTankPhoto
     ? 'Vehicle Fuel Tank'
-    : photoMap.PLATE
-      ? 'Legacy Vehicle Number Plate'
+    : photoMap.VEHICLE_EVIDENCE
+      ? 'Historical Vehicle Evidence'
       : 'Vehicle Fuel Tank';
 
   const handleApprove = async () => {
@@ -233,6 +233,7 @@ export default function OwnerFuelEntryDetailPage() {
             Submitted {formatDateTime(entry.created_at)}
             {entry.operator_name ? ` by ${entry.operator_name}` : ''}
           </p>
+          <p className="text-sm text-slate-600">Driver: {entry.driver_name || '—'}</p>
         </div>
       </div>
 
@@ -354,7 +355,7 @@ export default function OwnerFuelEntryDetailPage() {
           <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
             <dt className="text-xs text-slate-500">Distance Travelled</dt>
             <dd className="font-bold text-slate-900 mt-0.5">
-              {entry.distance_km != null ? `${formatNumber(entry.distance_km)} km` : '—'}
+              {entry.kms_driven != null ? `${formatNumber(entry.kms_driven)} km` : '—'}
             </dd>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
@@ -391,7 +392,7 @@ export default function OwnerFuelEntryDetailPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <PhotoCard
-            photoType={hasFuelTankPhoto ? 'FUEL_TANK' : 'PLATE'}
+            photoType={hasFuelTankPhoto ? 'FUEL_TANK' : 'VEHICLE_EVIDENCE'}
             label={fuelTankPhotoLabel}
             photoUrl={fuelTankPhotoUrl}
           />

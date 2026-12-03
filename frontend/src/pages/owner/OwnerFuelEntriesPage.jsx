@@ -234,6 +234,7 @@ export default function OwnerFuelEntriesPage() {
                     <p className="text-xs text-slate-600">
                       {entry.petrol_pump_name || '—'} &bull; {formatDateTime(entry.created_at)}
                     </p>
+                    <p className="text-xs text-slate-600">Driver: {entry.driver_name || '—'}</p>
                   </div>
                   <StatusBadge status={entry.status} />
                 </div>
@@ -249,7 +250,7 @@ export default function OwnerFuelEntriesPage() {
                   <div>
                     <span className="text-slate-500">Distance</span>
                     <p className="font-semibold text-slate-900">
-                      {entry.distance_km != null ? `${formatNumber(entry.distance_km)} km` : '—'}
+                      {entry.kms_driven != null ? `${formatNumber(entry.kms_driven)} km` : '—'}
                     </p>
                   </div>
                   <div>
@@ -312,9 +313,12 @@ export default function OwnerFuelEntriesPage() {
                   <tr key={entry.id} className="hover:bg-slate-50/70">
                     <td className="py-3.5 px-4 font-bold text-slate-900">
                       <div>{entry.vehicle_number || '—'}</div>
+                      <div className="text-xs font-normal text-slate-600">
+                        Driver: {entry.driver_name || '—'}
+                      </div>
                       {entry.operator_name && (
                         <div className="text-xs font-normal text-slate-500">
-                          {entry.operator_name}
+                          Submitted by: {entry.operator_name}
                         </div>
                       )}
                     </td>
@@ -327,7 +331,7 @@ export default function OwnerFuelEntriesPage() {
                       {formatNumber(entry.current_odometer)} km
                     </td>
                     <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
-                      {entry.distance_km != null ? `${formatNumber(entry.distance_km)} km` : '—'}
+                      {entry.kms_driven != null ? `${formatNumber(entry.kms_driven)} km` : '—'}
                     </td>
                     <td className="py-3.5 px-4 text-slate-800 whitespace-nowrap">
                       {formatNumber(entry.fuel_litres)} L
