@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     # Gemini image reading
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    GEMINI_SYSTEM_PROMPT: str = os.getenv("GEMINI_SYSTEM_PROMPT", "")
 
     # Geofencing configurations
     DEFAULT_GEOFENCE_RADIUS_METERS: float = float(

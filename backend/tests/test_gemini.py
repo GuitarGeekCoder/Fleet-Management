@@ -84,13 +84,17 @@ def test_extract_requests_compact_json_from_one_labeled_image_set(monkeypatch):
 
     monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(gemini.settings, "GEMINI_MODEL", "gemini-test")
+    monkeypatch.setattr(gemini.settings, "GEMINI_SYSTEM_PROMPT", "Test system prompt")
     monkeypatch.setattr(gemini.genai, "Client", FakeClient)
     images = {photo_type: (b"image-bytes", "image/jpeg") for photo_type in gemini.PHOTO_TYPES}
 
     assert extract_fuel_readings(images) == {"odometer": 45600}
     assert len(calls) == 1
     assert calls[0]["model"] == "gemini-test"
-    assert len(calls[0]["contents"]) == 9
+    assert len(gemini.PHOTO_TYPES) == 3
+    assert "FUEL_TANK" not in gemini.PHOTO_TYPES
+    assert len(calls[0]["contents"]) == 7
+    assert calls[0]["contents"][0] == "Test system prompt"
     assert calls[0]["config"].response_mime_type == "application/json"
     assert calls[0]["config"].max_output_tokens == 128
     assert isinstance(calls[0]["contents"][2], types.Part)
@@ -112,6 +116,16 @@ def test_extract_rejects_environment_template_key(monkeypatch):
         extract_fuel_readings({})
 
 
+def test_extract_requires_system_prompt(monkeypatch):
+    from app.core import gemini
+
+    monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(gemini.settings, "GEMINI_SYSTEM_PROMPT", "")
+
+    with pytest.raises(GeminiConfigurationError, match="GEMINI_SYSTEM_PROMPT"):
+        extract_fuel_readings({})
+
+
 def test_extract_rejects_invalid_json(monkeypatch):
     from app.core import gemini
 
@@ -130,6 +144,7 @@ def test_extract_rejects_invalid_json(monkeypatch):
             return None
 
     monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(gemini.settings, "GEMINI_SYSTEM_PROMPT", "Test system prompt")
     monkeypatch.setattr(gemini.genai, "Client", FakeClient)
     images = {photo_type: (b"image-bytes", "image/jpeg") for photo_type in gemini.PHOTO_TYPES}
 
@@ -157,6 +172,7 @@ def test_extract_reports_gemini_request_timeout(monkeypatch):
             return None
 
     monkeypatch.setattr(gemini.settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(gemini.settings, "GEMINI_SYSTEM_PROMPT", "Test system prompt")
     monkeypatch.setattr(gemini.genai, "Client", FakeClient)
     images = {photo_type: (b"image-bytes", "image/jpeg") for photo_type in gemini.PHOTO_TYPES}
 

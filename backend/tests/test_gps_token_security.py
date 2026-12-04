@@ -53,7 +53,7 @@ def isolated_client(tmp_path, monkeypatch):
             id="gps-op-2", username="gps_op_2", password_hash="h", role="operator", is_active=True
         )
         vehicle = Vehicle(
-            id="gps-veh-1", vehicle_number="MH-12-SEC-1", initial_odometer=1000.0, is_active=True
+            id="gps-veh-1", vehicle_number="MH-12-SEC-1", current_odometer=1000.0, is_active=True
         )
         pump_a = PetrolPump(
             id="gps-pump-a",
@@ -226,6 +226,7 @@ class TestGPSTokenSecurity:
             json={
                 "vehicle_id": "gps-veh-1",
                 "petrol_pump_id": "gps-pump-b",
+                "driver_name": "Test Driver",
                 "gps_verification_token": token_b,
                 "latitude": 18.6510,
                 "longitude": 73.7820,

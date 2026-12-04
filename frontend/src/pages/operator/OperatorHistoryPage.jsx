@@ -98,7 +98,7 @@ export default function OperatorHistoryPage() {
                 <div>
                   <p className="text-xs text-slate-500">Distance</p>
                   <p className="font-semibold text-slate-900">
-                    {entry.distance_km != null ? `${formatNumber(entry.distance_km)} km` : '—'}
+                    {entry.kms_driven != null ? `${formatNumber(entry.kms_driven)} km` : '—'}
                   </p>
                 </div>
                 <div>

@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+from app.core.enums import UserRole
 from app.core.database import SessionLocal
 from app.core.security import get_password_hash
 from app.models import User
@@ -70,7 +71,7 @@ def seed_database():
             owner = User(
                 username=OWNER_USERNAME,
                 password_hash=get_password_hash(OWNER_PASSWORD),
-                role="owner",
+                role=UserRole.OWNER.value,
                 full_name=OWNER_FULL_NAME,
                 is_active=True,
             )
@@ -92,7 +93,7 @@ def seed_database():
             operator = User(
                 username=OPERATOR_USERNAME,
                 password_hash=get_password_hash(OPERATOR_PASSWORD),
-                role="operator",
+                role=UserRole.OPERATOR.value,
                 full_name=OPERATOR_FULL_NAME,
                 is_active=True,
             )
@@ -106,14 +107,14 @@ def seed_database():
         # ------------------------------------------------------------------
         print("\n[3/4] Seeding Fleet Vehicles...")
         # vehicles_data = [
-        #     {"vehicle_number": "MH-12-AB-1001", "model": "Tata Prima 4028.S",   "initial_odometer": 45000.0},
-        #     {"vehicle_number": "MH-14-XY-2002", "model": "Ashok Leyland 3118",  "initial_odometer": 72500.0},
-        #     {"vehicle_number": "MH-46-TR-3003", "model": "BharatBenz 2823R",    "initial_odometer": 28900.0},
+        #     {"vehicle_number": "MH-12-AB-1001", "model": "Tata Prima 4028.S",   "current_odometer": 45000.0},
+        #     {"vehicle_number": "MH-14-XY-2002", "model": "Ashok Leyland 3118",  "current_odometer": 72500.0},
+        #     {"vehicle_number": "MH-46-TR-3003", "model": "BharatBenz 2823R",    "current_odometer": 28900.0},
         # ]
         # for v in vehicles_data:
         #     if not db.query(Vehicle).filter(Vehicle.vehicle_number == v["vehicle_number"]).first():
         #         db.add(Vehicle(**v))
-        #         print(f"  + {v['vehicle_number']}  ({v['model']}, odometer: {v['initial_odometer']} km)")
+        #         print(f"  + {v['vehicle_number']}  ({v['model']}, odometer: {v['current_odometer']} km)")
         #     else:
         #         print(f"  ~ {v['vehicle_number']} already exists, skipped.")
 

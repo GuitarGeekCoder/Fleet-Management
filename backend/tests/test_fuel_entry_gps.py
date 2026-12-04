@@ -2,9 +2,9 @@
 Fuel Entry GPS Integration Tests
 """
 
+import io
 import os
 import tempfile
-import uuid
 
 _test_db_dir = tempfile.TemporaryDirectory()
 os.environ.setdefault(
@@ -14,12 +14,12 @@ os.environ.setdefault(
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.main import app as fastapi_app
-from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.models import (
@@ -27,39 +27,36 @@ from app.models import (
     Vehicle,
     PetrolPump,
     FuelEntry,
-    UploadedPhoto,
 )
 
 
-def seed_three_photos(TestingSession, uploader_id, pump_id):
+def make_jpeg_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (20, 20), "white").save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def seed_three_photos(client, headers, pump_id, gps_token):
     photos = []
-
-    with TestingSession() as db:
-        for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
-            pid = str(uuid.uuid4())
-
-            db.add(
-                UploadedPhoto(
-                    id=pid,
-                    uploader_id=uploader_id,
-                    petrol_pump_id=pump_id,
-                    photo_type=ptype,
-                    storage_type="s3",
-                    storage_reference=f"fuel-photos/{pid}.jpg",
-                    content_type="image/jpeg",
-                    size_bytes=1024,
-                    is_used=False,
+    for photo_type in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+        response = client.post(
+            "/api/fuel-entries/upload-photo",
+            headers=headers,
+            data={
+                "photo_type": photo_type,
+                "petrol_pump_id": pump_id,
+                "gps_verification_token": gps_token,
+            },
+            files={
+                "file": (
+                    f"{photo_type.lower()}.jpg",
+                    make_jpeg_bytes(),
+                    "image/jpeg",
                 )
-            )
-
-            photos.append(
-                {
-                    "photo_type": ptype,
-                    "photo_url": (f"{settings.API_PREFIX}/fuel-entries/photos/{pid}"),
-                }
-            )
-
-        db.commit()
+            },
+        )
+        assert response.status_code == 200, response.text
+        photos.append({"photo_type": photo_type, "photo_id": response.json()["photo_id"]})
 
     return photos
 
@@ -165,7 +162,7 @@ def test_fuel_entry_gps_validation(test_client, monkeypatch):
 
         vehicle = Vehicle(
             vehicle_number="TEST-GPS-123",
-            initial_odometer=1000,
+            current_odometer=1000,
             is_active=True,
         )
 
@@ -191,11 +188,13 @@ def test_fuel_entry_gps_validation(test_client, monkeypatch):
 
     headers = {"Authorization": f"Bearer {token}"}
 
+    gps_token = get_gps_token(client, headers, pump_id)
     payload = {
         "vehicle_id": vehicle_id,
         "petrol_pump_id": pump_id,
-        "gps_verification_token": get_gps_token(client, headers, pump_id),
-        "photos": seed_three_photos(TestingSession, operator_id, pump_id),
+        "driver_name": "Test Driver",
+        "gps_verification_token": gps_token,
+        "photos": seed_three_photos(client, headers, pump_id, gps_token),
     }
 
     # Missing GPS -> 422
@@ -385,7 +384,7 @@ def test_full_to_full_mileage(test_client, monkeypatch):
 
         vehicle = Vehicle(
             vehicle_number="TEST-MILEAGE-01",
-            initial_odometer=44000,
+            current_odometer=44000,
             is_active=True,
         )
 
@@ -414,6 +413,7 @@ def test_full_to_full_mileage(test_client, monkeypatch):
     payload = {
         "vehicle_id": vehicle_id,
         "petrol_pump_id": pump_id,
+        "driver_name": "Test Driver",
         "gps_verification_token": get_gps_token(client, headers, pump_id),
         "latitude": 23.2599,
         "longitude": 77.4126,
@@ -435,7 +435,9 @@ def test_full_to_full_mileage(test_client, monkeypatch):
             headers=headers,
             json={
                 **payload,
-                "photos": seed_three_photos(TestingSession, operator_id, pump_id),
+                "photos": seed_three_photos(
+                    client, headers, pump_id, payload["gps_verification_token"]
+                ),
             },
         )
 
@@ -451,7 +453,9 @@ def test_full_to_full_mileage(test_client, monkeypatch):
         headers=headers,
         json={
             **payload,
-            "photos": seed_three_photos(TestingSession, operator_id, pump_id),
+            "photos": seed_three_photos(
+                client, headers, pump_id, payload["gps_verification_token"]
+            ),
         },
     )
 
@@ -493,7 +497,7 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
 
         vehicle = Vehicle(
             vehicle_number="TEST-REVIEW-01",
-            initial_odometer=44000,
+            current_odometer=44000,
             is_active=True,
         )
 
@@ -527,6 +531,7 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
     payload = {
         "vehicle_id": vehicle_id,
         "petrol_pump_id": pump_id,
+        "driver_name": "Test Driver",
         "gps_verification_token": get_gps_token(client, operator_headers, pump_id),
         "latitude": 23.2599,
         "longitude": 77.4126,
@@ -546,7 +551,9 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
             headers=operator_headers,
             json={
                 **payload,
-                "photos": seed_three_photos(TestingSession, operator_id, pump_id),
+                "photos": seed_three_photos(
+                    client, operator_headers, pump_id, payload["gps_verification_token"]
+                ),
             },
         )
 

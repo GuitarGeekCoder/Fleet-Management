@@ -1,16 +1,13 @@
-"""
-Fuel Entry Model
-----------------
-Represents the core fueling transaction for a vehicle at an authorized petrol pump.
-Includes odometer readings, fuel filled, computed distance, and mileage.
-Media photos are linked via the 1-to-many relationship with `EntryPhoto`.
-"""
+"""Fuel entry model for odometer readings, fuel data, evidence, GPS, and review state."""
 
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, Boolean, DateTime, ForeignKey
+
+from sqlalchemy import Column, DateTime, Float, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import relationship
+
 from app.core.database import Base
+from app.core.enums import FuelEntryStatus
 
 
 class FuelEntry(Base):
@@ -18,51 +15,35 @@ class FuelEntry(Base):
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     vehicle_id = Column(String, ForeignKey("vehicles.id"), nullable=False, index=True)
-
     petrol_pump_id = Column(String, ForeignKey("petrol_pumps.id"), nullable=False, index=True)
-
-    operator_id = Column(String, ForeignKey("users.id"), nullable=False)
-
-    # Readings and Fuel Volume
+    operator_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    reviewed_by = Column(String, ForeignKey("users.id"), nullable=True)
+    driver_name = Column(String, nullable=False)
+    fuel_tank_photo_key = Column(String, nullable=True)
+    odometer_photo_key = Column(String, nullable=True)
+    pump_display_photo_key = Column(String, nullable=True)
+    receipt_photo_key = Column(String, nullable=True)
     current_odometer = Column(Float, nullable=False)
-    previous_odometer = Column(Float, nullable=False, default=0.0)
     fuel_litres = Column(Float, nullable=False)
     fuel_amount = Column(Float, nullable=True)
-
-    # Calculated Performance Metrics
-    distance_km = Column(Float, nullable=True)  # current_odometer - previous_odometer
-    mileage_kmpl = Column(Float, nullable=True)  # distance_km / fuel_litres
-
-    # GPS Location & Geofence Metadata
+    kms_driven = Column(Float, nullable=True)
+    mileage_kmpl = Column(Float, nullable=True)
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     accuracy_m = Column(Float, nullable=True)
     distance_from_pump_m = Column(Float, nullable=True)
-    is_location_verified = Column(Boolean, default=True)
-
-    # Legacy OCR metadata retained for compatibility with existing records.
-    ocr_odometer_status = Column(String, nullable=True)  # "MATCH", "MISMATCH", "UNREADABLE"
-    ocr_odometer_value = Column(Float, nullable=True)
-    ocr_fuel_status = Column(String, nullable=True)  # "MATCH", "MISMATCH", "UNREADABLE"
-    ocr_fuel_value = Column(Float, nullable=True)
-    needs_manual_review = Column(Boolean, nullable=False, default=False)
-    ocr_notes = Column(String, nullable=True)
-
-    # Verification Workflow
-    status = Column(String, default="PENDING", index=True)  # "PENDING", "APPROVED", "REJECTED"
+    status = Column(String, default=FuelEntryStatus.PENDING.value, index=True)
     rejection_reason = Column(String, nullable=True)
-    reviewed_by = Column(String, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    __table_args__ = (
+        UniqueConstraint("fuel_tank_photo_key", name="uq_fuel_entries_fuel_tank_photo_key"),
+        UniqueConstraint("odometer_photo_key", name="uq_fuel_entries_odometer_photo_key"),
+        UniqueConstraint("pump_display_photo_key", name="uq_fuel_entries_pump_display_photo_key"),
+        UniqueConstraint("receipt_photo_key", name="uq_fuel_entries_receipt_photo_key"),
+    )
 
-    # Relationships
     vehicle = relationship("Vehicle")
     petrol_pump = relationship("PetrolPump")
     operator = relationship("User", foreign_keys=[operator_id])
-    reviewer = relationship("User", foreign_keys=[reviewed_by])
-
-    # 1-to-Many relationship with EntryPhoto (Cascades deletion if an entry is removed)
-    photos = relationship(
-        "EntryPhoto", back_populates="fuel_entry", cascade="all, delete-orphan", lazy="joined"
-    )

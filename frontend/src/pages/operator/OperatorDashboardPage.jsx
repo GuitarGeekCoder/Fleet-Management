@@ -58,6 +58,7 @@ export default function OperatorDashboardPage() {
   const [locationVerifyError, setLocationVerifyError] = useState('');
   const [verificationClock, setVerificationClock] = useState(Date.now());
 
+  const [driverName, setDriverName] = useState('');
   const [photos, setPhotos] = useState({
     FUEL_TANK: null,
     ODOMETER: null,
@@ -243,6 +244,7 @@ export default function OperatorDashboardPage() {
   );
 
   const validateFuelDetails = () => {
+    if (!driverName.trim()) return "Please enter the driver's name.";
     if (!selectedVehicleId) return 'Step 1: Please select a vehicle.';
     if (!selectedPumpId) return 'Step 2: Please select an authorized petrol pump.';
     if (!isLocationVerified) return 'Step 3: Live GPS location must be verified before submitting.';
@@ -309,6 +311,7 @@ export default function OperatorDashboardPage() {
       const payload = {
         vehicle_id: selectedVehicleId,
         petrol_pump_id: selectedPumpId,
+        driver_name: driverName.trim(),
         gps_verification_token: locationVerification.gps_verification_token,
         latitude: freshCoords.latitude,
         longitude: freshCoords.longitude,
@@ -404,8 +407,8 @@ export default function OperatorDashboardPage() {
           <div>
             <dt className="text-slate-500">Distance Travelled</dt>
             <dd className="font-semibold text-slate-900">
-              {submittedEntry.distance_km != null
-                ? `${formatNumber(submittedEntry.distance_km)} km`
+              {submittedEntry.kms_driven != null
+                ? `${formatNumber(submittedEntry.kms_driven)} km`
                 : '—'}
             </dd>
           </div>
@@ -453,6 +456,26 @@ export default function OperatorDashboardPage() {
           not enter them manually.
         </p>
       </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-3">
+        <label htmlFor="driver-name" className="block text-sm font-semibold text-slate-800">
+          Driver's Name <span className="text-red-600">*</span>
+        </label>
+        <input
+          id="driver-name"
+          name="driver_name"
+          type="text"
+          autoComplete="name"
+          required
+          value={driverName}
+          onChange={(event) => setDriverName(event.target.value)}
+          placeholder="Enter the person driving this vehicle"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+        />
+        <p className="text-xs text-slate-500">
+          Enter the driver's name; it may be different from your operator account.
+        </p>
+      </section>
 
       {masterError && (
         <AlertBanner variant="error" title="Could not load fleet data">
@@ -510,7 +533,7 @@ export default function OperatorDashboardPage() {
                   </p>
                   <p className="text-xs font-semibold text-slate-700 mt-2">
                     Previous Odometer:{' '}
-                    {formatNumber(vehicle.latest_odometer ?? vehicle.initial_odometer)} km
+                    {formatNumber(vehicle.latest_odometer ?? vehicle.current_odometer)} km
                   </p>
                 </button>
               );

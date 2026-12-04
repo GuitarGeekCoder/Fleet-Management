@@ -12,6 +12,7 @@ from typing import Optional, Union, Any
 import bcrypt
 from jose import jwt, JWTError
 from app.core.config import settings
+from app.core.enums import UserRole
 
 
 def get_password_hash(password: str) -> str:
@@ -48,19 +49,19 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def create_access_token(
-    subject: Union[str, Any], role: str, expires_delta: Optional[timedelta] = None
+    subject: Union[str, Any], role: UserRole | str, expires_delta: Optional[timedelta] = None
 ) -> str:
     """
     Generates a cryptographically signed JSON Web Token (JWT).
 
     The token payload encodes:
     - 'sub': The unique User ID (subject of the token).
-    - 'role': The user role ('operator' or 'owner') for quick client-side and server-side authorization checks.
+    - 'role': The assigned UserRole value for authorization checks.
     - 'exp': Expiration timestamp (after which the token is invalid).
 
     Args:
         subject (str | Any): Unique identifier of the user (e.g., user UUID).
-        role (str): The role assigned to the user ('operator' or 'owner').
+        role (UserRole | str): The role assigned to the user.
         expires_delta (Optional[timedelta]): Custom token lifetime. Defaults to settings.ACCESS_TOKEN_EXPIRE_MINUTES.
 
     Returns:
@@ -72,7 +73,12 @@ def create_access_token(
     else:
         expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
-    to_encode = {"exp": expire, "sub": str(subject), "role": role, "purpose": "access"}
+    to_encode = {
+        "exp": expire,
+        "sub": str(subject),
+        "role": UserRole(role).value,
+        "purpose": "access",
+    }
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return encoded_jwt
 

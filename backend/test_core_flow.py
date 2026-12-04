@@ -6,7 +6,7 @@ Automated integration tests validating:
 2. RBAC guard: Operators cannot provision other operators.
 3. Operator & Owner authentication (JWT token generation).
 4. Fetching fleet vehicles and authorized petrol pumps via clean /api routes.
-5. Submitting a new fuel entry with odometer, liters, AND photos stored in `entry_photos`.
+5. Submitting a new fuel entry with odometer, fuel readings, and four stored S3 photo keys.
 6. Automatic distance and mileage (km/L) calculation.
 7. Decreasing odometer sanity validation (preventing invalid entries).
 8. Geofence & GPS distance verification against authorized petrol pump radius.
@@ -90,13 +90,13 @@ def setup_module():
 
         vehicles = [
             Vehicle(
-                vehicle_number="MH-12-AB-1001", model="Tata Prima 4028.S", initial_odometer=44000.0
+                vehicle_number="MH-12-AB-1001", model="Tata Prima 4028.S", current_odometer=44000.0
             ),
             Vehicle(
-                vehicle_number="MH-14-XY-2002", model="Ashok Leyland 3118", initial_odometer=72500.0
+                vehicle_number="MH-14-XY-2002", model="Ashok Leyland 3118", current_odometer=72500.0
             ),
             Vehicle(
-                vehicle_number="MH-46-TR-3003", model="BharatBenz 2823R", initial_odometer=28900.0
+                vehicle_number="MH-46-TR-3003", model="BharatBenz 2823R", current_odometer=28900.0
             ),
         ]
         db.add_all(vehicles)
@@ -126,16 +126,15 @@ def setup_module():
             vehicle_id=vehicles[0].id,
             petrol_pump_id=pumps[0].id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=45000.0,
-            previous_odometer=44000.0,
             fuel_litres=100.0,
-            distance_km=1000.0,
+            kms_driven=1000.0,
             mileage_kmpl=10.0,
             latitude=18.5204,
             longitude=73.8567,
             accuracy_m=10.0,
             distance_from_pump_m=0.0,
-            is_location_verified=True,
             status="APPROVED",
         )
         db.add(baseline)
@@ -354,7 +353,7 @@ def test_fuel_entry_and_mileage_calculation(monkeypatch):
         * Mileage = 600 / 100 = 6.0 km/L
         * Status = 'PENDING'
         * Geofence validation verifies proximity to pump
-        * Photos are stored in the separate entry_photos table and returned in the response
+        * Photos are stored as keys on the fuel entry and returned in the response
     - Attempts invalid entry with decreasing odometer (45,500 < 45,600) and asserts 400 rejection.
     - Authenticates as Owner and APPROVES the pending entry.
     - Asserts entry status becomes 'APPROVED'.
@@ -403,6 +402,7 @@ def test_fuel_entry_and_mileage_calculation(monkeypatch):
         "gps_verification_token": gps_token,
         "vehicle_id": vehicle["id"],
         "petrol_pump_id": pump["id"],
+        "driver_name": "Test Driver",
         "latitude": pump["latitude"] + 0.0001,  # ~11 meters away
         "longitude": pump["longitude"] + 0.0001,
         "accuracy_m": 10.0,
@@ -415,14 +415,15 @@ def test_fuel_entry_and_mileage_calculation(monkeypatch):
 
     assert entry_data["previous_odometer"] == 45000.0
     assert entry_data["current_odometer"] == 45600.0
-    assert entry_data["distance_km"] == 600.0
+    assert entry_data["kms_driven"] == 600.0
     assert entry_data["mileage_kmpl"] == 6.0  # 600 km / 100 L = 6 km/L
     assert entry_data["status"] == "PENDING"
+    assert entry_data["driver_name"] == "Test Driver"
     assert entry_data["is_location_verified"] is True
     assert entry_data["distance_from_pump_m"] is not None
     assert entry_data["distance_from_pump_m"] <= pump["radius_meters"]
 
-    # Verify separate entry_photos table was populated and linked
+    # Verify the four direct photo key fields are represented in the response.
     assert len(entry_data["photos"]) == 4
     photo_types = [p["photo_type"] for p in entry_data["photos"]]
     assert "FUEL_TANK" in photo_types
@@ -434,6 +435,7 @@ def test_fuel_entry_and_mileage_calculation(monkeypatch):
         "gps_verification_token": gps_token,
         "vehicle_id": vehicle["id"],
         "petrol_pump_id": pump["id"],
+        "driver_name": "Test Driver",
         "latitude": pump["latitude"] + 0.0001,
         "longitude": pump["longitude"] + 0.0001,
         "accuracy_m": 10.0,
@@ -464,7 +466,7 @@ def test_vehicle_and_pump_management():
     Test Case 6: Master Data Management by Owner
     - Authenticates as Owner.
     - Creates a new vehicle with initial odometer.
-    - Verifies latest_odometer equals initial_odometer on creation.
+    - Verifies latest_odometer equals current_odometer on creation.
     - Creates a new authorized petrol pump.
     - Verifies created resources are queryable.
     """
@@ -477,13 +479,13 @@ def test_vehicle_and_pump_management():
     v_payload = {
         "vehicle_number": "MH-20-CZ-8888",
         "model": "Eicher Pro 3019",
-        "initial_odometer": 12500.0,
+        "current_odometer": 12500.0,
     }
     v_res = client.post("/api/vehicles/", json=v_payload, headers=headers)
     assert v_res.status_code == 201, v_res.text
     v_data = v_res.json()
     assert v_data["vehicle_number"] == "MH-20-CZ-8888"
-    assert v_data["latest_odometer"] == 12500.0
+    assert v_data["current_odometer"] == 12500.0
 
     # Create petrol pump
     p_payload = {

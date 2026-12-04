@@ -13,7 +13,7 @@ export default function OwnerVehiclesPage() {
 
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [model, setModel] = useState('');
-  const [initialOdometer, setInitialOdometer] = useState('0');
+  const [currentOdometer, setCurrentOdometer] = useState('0');
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
@@ -42,7 +42,7 @@ export default function OwnerVehiclesPage() {
     setFormSuccess('');
 
     const trimmedNumber = vehicleNumber.trim().toUpperCase();
-    const odoNum = Number(initialOdometer);
+    const odoNum = Number(currentOdometer);
 
     if (!trimmedNumber) {
       setFormError('Vehicle number is required.');
@@ -53,7 +53,7 @@ export default function OwnerVehiclesPage() {
       return;
     }
     if (!Number.isFinite(odoNum) || odoNum < 0) {
-      setFormError('Initial odometer must be 0 or a positive number.');
+      setFormError('Current odometer must be 0 or a positive number.');
       return;
     }
 
@@ -62,12 +62,12 @@ export default function OwnerVehiclesPage() {
       const created = await createVehicle({
         vehicle_number: trimmedNumber,
         model,
-        initial_odometer: odoNum,
+        current_odometer: odoNum,
       });
       setFormSuccess(`Vehicle ${created.vehicle_number} registered successfully.`);
       setVehicleNumber('');
       setModel('');
-      setInitialOdometer('0');
+      setCurrentOdometer('0');
       loadVehicles();
     } catch (err) {
       setFormError(extractApiError(err, 'Failed to register vehicle.'));
@@ -132,19 +132,19 @@ export default function OwnerVehiclesPage() {
 
           <div>
             <label
-              htmlFor="initial_odometer"
+              htmlFor="current_odometer"
               className="block text-sm font-semibold text-slate-700 mb-1"
             >
-              Initial Odometer (km)
+              Current Odometer (km)
             </label>
             <input
-              id="initial_odometer"
+              id="current_odometer"
               type="number"
               step="any"
               min="0"
               required
-              value={initialOdometer}
-              onChange={(e) => setInitialOdometer(e.target.value)}
+              value={currentOdometer}
+              onChange={(e) => setCurrentOdometer(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
             />
           </div>
@@ -194,7 +194,7 @@ export default function OwnerVehiclesPage() {
                   </div>
                   <div className="text-sm sm:text-right">
                     <p className="font-semibold text-slate-900">
-                      {v.latest_odometer > v.initial_odometer
+                      {v.latest_odometer != null
                         ? `Latest odometer: ${formatNumber(v.latest_odometer)} km`
                         : 'No fuel entries yet'}
                     </p>

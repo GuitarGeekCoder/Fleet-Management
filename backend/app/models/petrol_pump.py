@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, String, Float, Boolean, DateTime, UniqueConstraint, Index, func
+from sqlalchemy import Column, String, Float, Boolean, DateTime, Index, func
 
 from app.core.database import Base
 
@@ -20,7 +20,4 @@ class PetrolPump(Base):
 
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
-    __table_args__ = (
-        Index("uq_petrol_pumps_name_ci", func.lower(func.trim(name)), unique=True),
-        UniqueConstraint("latitude", "longitude", name="uq_petrol_pumps_lat_lon"),
-    )
+    __table_args__ = (Index("uq_petrol_pumps_name_ci", func.lower(func.trim(name)), unique=True),)
