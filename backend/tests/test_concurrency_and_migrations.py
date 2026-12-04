@@ -174,7 +174,7 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env,
     monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
     client, TestingSession, op_headers, owner_headers = concurrent_env
 
-    def submit(odometer, litres):
+    def submit():
         gps_token, photos = _upload_photo_set(client, op_headers)
         response = client.post(
             "/api/fuel-entries/",
@@ -193,38 +193,45 @@ def test_mileage_for_every_entry_and_recalculate_after_rejection(concurrent_env,
         assert response.status_code == 201, response.text
         return response.json()
 
-    first_entry = submit(10500.0, 50.0)
-    second_entry = submit(10600.0, 10.0)
-    third_entry = submit(10800.0, 40.0)
+    first_entry = submit()
+    second_entry = submit()
     assert first_entry["previous_odometer"] == 10000.0
     assert first_entry["mileage_kmpl"] == 10.0
+    assert second_entry["previous_odometer"] == 10500.0
     assert second_entry["mileage_kmpl"] == 10.0
-    assert third_entry["mileage_kmpl"] == 5.0
-    assert third_entry["previous_odometer"] == 10600.0
-    assert third_entry["kms_driven"] == 200.0
+
+    with TestingSession() as db:
+        assert db.query(FuelEntry).count() == 1
 
     previous = client.get("/api/vehicles/conc-veh/previous-odometer", headers=op_headers)
     assert previous.status_code == 200
-    assert previous.json()["previous_odometer"] == 10800.0
+    assert previous.json()["previous_odometer"] == 10600.0
 
+    # Rejecting the vehicle's current entry rolls back the vehicle's valid odometer baseline.
     rejected = client.patch(
         f"/api/fuel-entries/{second_entry['id']}/verify",
         headers=owner_headers,
         json={"status": "REJECTED", "rejection_reason": "Incorrect fuel record"},
     )
     assert rejected.status_code == 200, rejected.text
-
-    with TestingSession() as db:
-        recalculated = db.query(FuelEntry).filter(FuelEntry.id == third_entry["id"]).one()
-        assert recalculated.kms_driven == 300.0
-        assert recalculated.mileage_kmpl == 7.5
-        assert (
-            db.query(FuelEntry).filter(FuelEntry.id == first_entry["id"]).one().status == "PENDING"
-        )
+    assert rejected.json()["mileage_kmpl"] is None
 
     latest = client.get("/api/vehicles/conc-veh/previous-odometer", headers=op_headers)
     assert latest.status_code == 200
-    assert latest.json()["previous_odometer"] == 10800.0
+    assert latest.json()["previous_odometer"] == 10500.0
+
+    # Replacement entry after rejection uses the rolled-back valid baseline (10500.0).
+    third_entry = submit()
+    assert third_entry["previous_odometer"] == 10500.0
+    assert third_entry["kms_driven"] == 300.0
+    assert third_entry["mileage_kmpl"] == 7.5
+
+    with TestingSession() as db:
+        assert db.query(FuelEntry).count() == 1
+        row = db.query(FuelEntry).one()
+        assert row.status == "PENDING"
+        assert row.kms_driven == 300.0
+        assert row.mileage_kmpl == 7.5
 
 
 def test_concurrent_owner_verification_only_succeeds_once(concurrent_env, monkeypatch):
@@ -362,7 +369,7 @@ class TestAlembicMigrations:
             )
         engine.dispose()
 
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, "0009_four_table_erd")
         engine = create_engine(db_url)
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
@@ -442,6 +449,24 @@ class TestAlembicMigrations:
             assert current_odometer == 1400.0
         engine.dispose()
 
+        # Upgrade to head (0010): keeps only the latest entry per vehicle and adds uq_fuel_entries_vehicle_id.
+        command.upgrade(cfg, "head")
+        engine = create_engine(db_url)
+        inspector = inspect(engine)
+        assert "uq_fuel_entries_vehicle_id" in {
+            constraint["name"] for constraint in inspector.get_unique_constraints("fuel_entries")
+        }
+        with engine.connect() as connection:
+            remaining = (
+                connection.execute(text("SELECT id, current_odometer FROM fuel_entries"))
+                .mappings()
+                .all()
+            )
+            assert len(remaining) == 1
+            assert remaining[0]["id"] == "legacy-entry-3"
+            assert remaining[0]["current_odometer"] == 1400.0
+        engine.dispose()
+
     def test_alembic_postgresql_offline_sql_generation(self, monkeypatch, capsys):
         pg_url = "postgresql+psycopg2://postgres:password@localhost:5432/vehicle_management"
         monkeypatch.setattr(settings, "DATABASE_URL", pg_url)
@@ -455,6 +480,7 @@ class TestAlembicMigrations:
         assert "RENAME distance_km TO kms_driven" in captured
         assert "petrol_pump_id" in captured
         assert "DROP TABLE uploaded_photos" in captured
+        assert "uq_fuel_entries_vehicle_id" in captured
 
     def test_live_postgresql_migrations_when_configured(self, monkeypatch):
         pg_url = os.getenv("POSTGRES_TEST_DATABASE_URL")

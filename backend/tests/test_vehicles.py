@@ -137,13 +137,20 @@ class TestListVehicles:
         assert vehicle_data["latest_odometer"] is None
 
     def test_list_vehicles_latest_odometer_with_entries(self, client, db, operator_headers):
-        """latest_odometer reflects the most recent approved/pending entry, ignoring rejected."""
-        # 1. Create vehicle
-        v = Vehicle(
+        """latest_odometer reflects approved/pending entry and ignores rejected entry."""
+        # 1. Create two vehicles (one with an approved entry, one with a rejected entry)
+        v_approved = Vehicle(
             id="v-fueled-1",
             vehicle_number="MH-12-FUEL-02",
             model="Ashok Leyland",
             current_odometer=20000.0,
+            is_active=True,
+        )
+        v_rejected = Vehicle(
+            id="v-rejected-1",
+            vehicle_number="MH-12-FUEL-03",
+            model="Tata Prima",
+            current_odometer=30000.0,
             is_active=True,
         )
         # 2. Petrol pump required for FuelEntry FK
@@ -155,13 +162,13 @@ class TestListVehicles:
             radius_meters=100.0,
             is_active=True,
         )
-        db.add_all([v, pump])
+        db.add_all([v_approved, v_rejected, pump])
         db.commit()
 
         # 3. Add approved fuel entry at 20500 km
         entry_approved = FuelEntry(
             id="entry-1",
-            vehicle_id=v.id,
+            vehicle_id=v_approved.id,
             petrol_pump_id=pump.id,
             operator_id="operator-uuid-1",
             driver_name="Test Driver",
@@ -170,15 +177,15 @@ class TestListVehicles:
             fuel_litres=50.0,
             status="APPROVED",
         )
-        # 4. Add newer rejected entry at 99999 km (should be ignored by query)
+        # 4. Add rejected entry at 99999 km on v_rejected (must be ignored by latest_odometer)
         entry_rejected = FuelEntry(
             id="entry-2",
-            vehicle_id=v.id,
+            vehicle_id=v_rejected.id,
             petrol_pump_id=pump.id,
             operator_id="operator-uuid-1",
             driver_name="Test Driver",
             current_odometer=99999.0,
-            kms_driven=79499.0,
+            kms_driven=69999.0,
             fuel_litres=50.0,
             status="REJECTED",
         )
@@ -187,10 +194,13 @@ class TestListVehicles:
 
         res = client.get("/api/vehicles/", headers=operator_headers)
         assert res.status_code == 200
-        data = next((item for item in res.json() if item["id"] == "v-fueled-1"), None)
-        assert data is not None
-        # Must reflect the approved entry (20500.0), NOT initial (20000.0) or rejected (99999.0)
-        assert data["latest_odometer"] == 20500.0
+        approved_data = next((item for item in res.json() if item["id"] == "v-fueled-1"), None)
+        rejected_data = next((item for item in res.json() if item["id"] == "v-rejected-1"), None)
+        assert approved_data is not None
+        assert approved_data["latest_odometer"] == 20500.0
+        assert rejected_data is not None
+        assert rejected_data["current_odometer"] == 30000.0
+        assert rejected_data["latest_odometer"] is None
 
     def test_list_vehicles_excludes_inactive(self, client, db, operator_headers):
         """Vehicles with is_active=False must be excluded from listing."""

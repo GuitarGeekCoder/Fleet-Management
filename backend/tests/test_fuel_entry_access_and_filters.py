@@ -379,6 +379,12 @@ def test_dashboard_filters(isolated_client):
             is_active=True,
         )
 
+        v3 = Vehicle(
+            vehicle_number="MH-14-FLT-3",
+            current_odometer=3000.0,
+            is_active=True,
+        )
+
         p1 = PetrolPump(
             name="Pump A",
             latitude=18.5,
@@ -395,7 +401,7 @@ def test_dashboard_filters(isolated_client):
             is_active=True,
         )
 
-        db.add_all([owner, op, v1, v2, p1, p2])
+        db.add_all([owner, op, v1, v2, v3, p1, p2])
         db.commit()
 
         t0 = datetime(2026, 11, 10, 10, 0, 0)
@@ -415,11 +421,11 @@ def test_dashboard_filters(isolated_client):
         )
 
         e2 = FuelEntry(
-            vehicle_id=v1.id,
+            vehicle_id=v2.id,
             petrol_pump_id=p2.id,
             operator_id=op.id,
             driver_name=op.full_name or op.username,
-            current_odometer=1400.0,
+            current_odometer=2200.0,
             kms_driven=200.0,
             fuel_litres=30.0,
             status="PENDING",
@@ -427,11 +433,11 @@ def test_dashboard_filters(isolated_client):
         )
 
         e3 = FuelEntry(
-            vehicle_id=v2.id,
+            vehicle_id=v3.id,
             petrol_pump_id=p1.id,
             operator_id=op.id,
             driver_name=op.full_name or op.username,
-            current_odometer=2300.0,
+            current_odometer=3300.0,
             kms_driven=0.0,
             fuel_litres=40.0,
             status="REJECTED",
@@ -456,9 +462,9 @@ def test_dashboard_filters(isolated_client):
         headers=headers,
     ).json()
 
-    assert len(res_v1) == 2
-
-    assert all(e["vehicle_id"] == v1_id for e in res_v1)
+    assert len(res_v1) == 1
+    assert res_v1[0]["id"] == e1_id
+    assert res_v1[0]["vehicle_id"] == v1_id
 
     # Filter by petrol pump.
     res_p2 = client.get(

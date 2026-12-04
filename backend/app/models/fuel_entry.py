@@ -38,6 +38,7 @@ class FuelEntry(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
 
     __table_args__ = (
+        UniqueConstraint("vehicle_id", name="uq_fuel_entries_vehicle_id"),
         UniqueConstraint("fuel_tank_photo_key", name="uq_fuel_entries_fuel_tank_photo_key"),
         UniqueConstraint("odometer_photo_key", name="uq_fuel_entries_odometer_photo_key"),
         UniqueConstraint("pump_display_photo_key", name="uq_fuel_entries_pump_display_photo_key"),

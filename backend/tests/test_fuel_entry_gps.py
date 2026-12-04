@@ -445,7 +445,7 @@ def test_full_to_full_mileage(test_client, monkeypatch):
         assert response.json()["mileage_kmpl"] == expected
 
     with TestingSession() as db:
-        assert db.query(FuelEntry).count() == 5
+        assert db.query(FuelEntry).count() == 1
 
     # Duplicate odometer submission must fail.
     response = client.post(
@@ -462,7 +462,7 @@ def test_full_to_full_mileage(test_client, monkeypatch):
     assert response.status_code == 422, response.text
 
     with TestingSession() as db:
-        assert db.query(FuelEntry).count() == 5
+        assert db.query(FuelEntry).count() == 1
 
 
 def test_owner_review_and_mileage(test_client, monkeypatch):
@@ -538,15 +538,8 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
         "accuracy_m": 10,
     }
 
-    entry_ids = []
-
-    # Create three fuel entries.
-    for odometer, litres in [
-        (45000, 50),
-        (45200, 20),
-        (45600, 80),
-    ]:
-        response = client.post(
+    def submit_next():
+        res = client.post(
             "/api/fuel-entries/",
             headers=operator_headers,
             json={
@@ -556,14 +549,16 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
                 ),
             },
         )
+        assert res.status_code == 201, res.text
+        return res.json()
 
-        assert response.status_code == 201, response.text
+    first = submit_next()
+    assert first["mileage_kmpl"] == 20.0
 
-        entry_ids.append(response.json()["id"])
+    second = submit_next()
+    assert second["mileage_kmpl"] == 10.0
 
-    assert response.json()["mileage_kmpl"] == 5.0
-
-    review_url = f"/api/fuel-entries/{entry_ids[1]}/verify"
+    review_url = f"/api/fuel-entries/{second['id']}/verify"
 
     # Operator cannot approve fuel entries.
     response = client.patch(
@@ -583,7 +578,7 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
 
     assert response.status_code == 400
 
-    # Owner rejects incorrect partial refill.
+    # Owner rejects incorrect entry.
     response = client.patch(
         review_url,
         headers=owner_headers,
@@ -605,9 +600,13 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
 
     assert response.status_code == 409
 
-    # Verify recalculated mileage.
+    # Submitting a replacement entry after rejection uses 45000 as baseline: (45600 - 45000) / 80 = 7.5
+    third = submit_next()
+    assert third["mileage_kmpl"] == 7.5
+
+    # Verify entry details show recalculated mileage.
     response = client.get(
-        f"/api/fuel-entries/{entry_ids[2]}",
+        f"/api/fuel-entries/{third['id']}",
         headers=owner_headers,
     )
 
@@ -616,7 +615,7 @@ def test_owner_review_and_mileage(test_client, monkeypatch):
 
     # Owner approves the final entry.
     response = client.patch(
-        f"/api/fuel-entries/{entry_ids[2]}/verify",
+        f"/api/fuel-entries/{third['id']}/verify",
         headers=owner_headers,
         json={"status": "APPROVED"},
     )

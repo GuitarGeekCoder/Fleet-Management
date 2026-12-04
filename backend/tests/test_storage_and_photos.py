@@ -603,3 +603,196 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         with isolated_env["Session"]() as db:
             assert db.query(FuelEntry).count() == 1
             assert len(db.query(FuelEntry).one().fuel_tank_photo_key) > 0
+            row = db.query(FuelEntry).one()
+            # Losing concurrent submission must NOT delete the winning entry's S3 photos.
+            for key in (
+                row.fuel_tank_photo_key,
+                row.odometer_photo_key,
+                row.pump_display_photo_key,
+                row.receipt_photo_key,
+            ):
+                assert read_image(key, "s3")
+
+    def test_replacing_vehicle_entry_deletes_old_s3_photos_and_hides_old_entry(
+        self, isolated_env, monkeypatch
+    ):
+        from app.routes import fuel_entries
+        from app.services.storage import PhotoNotFoundError
+        from conftest import gemini_readings
+
+        readings = iter(
+            (
+                gemini_readings(10500.0, 50.0),
+                gemini_readings(11000.0, 40.0),
+            )
+        )
+        monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
+
+        client = isolated_env["client"]
+        op1_headers = isolated_env["op1_headers"]
+        op2_headers = isolated_env["op2_headers"]
+        owner_headers = isolated_env["owner_headers"]
+
+        first_photos = self._upload_three(client, op1_headers)
+        res1 = client.post(
+            "/api/fuel-entries/",
+            json={
+                "vehicle_id": "v-photo-1",
+                "petrol_pump_id": "pump-photo-1",
+                "driver_name": "Driver One",
+                "gps_verification_token": get_gps_token(client, op1_headers),
+                "latitude": 18.5204,
+                "longitude": 73.8567,
+                "accuracy_m": 10.0,
+                "photos": [
+                    {"photo_type": ptype, "photo_id": first_photos[ptype]["photo_id"]}
+                    for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+                ],
+            },
+            headers=op1_headers,
+        )
+        assert res1.status_code == 201, res1.text
+        first_entry = res1.json()
+
+        # Approve first entry, then submit a new entry from operator 2 for the same vehicle.
+        assert (
+            client.patch(
+                f"/api/fuel-entries/{first_entry['id']}/verify",
+                json={"status": "APPROVED"},
+                headers=owner_headers,
+            ).status_code
+            == 200
+        )
+
+        second_photos = self._upload_three(client, op2_headers)
+        res2 = client.post(
+            "/api/fuel-entries/",
+            json={
+                "vehicle_id": "v-photo-1",
+                "petrol_pump_id": "pump-photo-1",
+                "driver_name": "Driver Two",
+                "gps_verification_token": get_gps_token(client, op2_headers),
+                "latitude": 18.5204,
+                "longitude": 73.8567,
+                "accuracy_m": 10.0,
+                "photos": [
+                    {"photo_type": ptype, "photo_id": second_photos[ptype]["photo_id"]}
+                    for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+                ],
+            },
+            headers=op2_headers,
+        )
+        assert res2.status_code == 201, res2.text
+        second_entry = res2.json()
+
+        # Only 1 FuelEntry row exists for the vehicle and it has the new photos and reset status.
+        with isolated_env["Session"]() as db:
+            assert db.query(FuelEntry).count() == 1
+            row = db.query(FuelEntry).one()
+            assert row.status == "PENDING"
+            assert row.reviewed_by is None
+            assert row.driver_name == "Driver Two"
+            assert (
+                row.fuel_tank_photo_key == f"fuel-photos/{second_photos['FUEL_TANK']['photo_id']}"
+            )
+
+        # All 4 old S3 objects were deleted; all 4 new S3 objects exist.
+        for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+            old_key = f"fuel-photos/{first_photos[ptype]['photo_id']}"
+            new_key = f"fuel-photos/{second_photos[ptype]['photo_id']}"
+            with pytest.raises(PhotoNotFoundError):
+                read_image(old_key, "s3")
+            assert read_image(new_key, "s3")
+
+        # Owner sees only 1 entry for the vehicle; previous operator sees none.
+        owner_entries = client.get("/api/fuel-entries/", headers=owner_headers).json()
+        assert len(owner_entries) == 1
+        assert owner_entries[0]["id"] == second_entry["id"]
+        assert owner_entries[0]["driver_name"] == "Driver Two"
+        assert client.get("/api/fuel-entries/", headers=op1_headers).json() == []
+
+    def test_failed_submission_cleans_up_new_s3_photos_and_delete_endpoint_guards(
+        self, isolated_env, monkeypatch
+    ):
+        from app.routes import fuel_entries
+        from app.services.storage import PhotoNotFoundError
+        from conftest import gemini_readings
+
+        # Seed a valid entry first, then fail a second submission at odometer validation (422).
+        readings = iter(
+            (
+                gemini_readings(10500.0, 50.0),
+                gemini_readings(10400.0, 20.0),
+            )
+        )
+        monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
+
+        client = isolated_env["client"]
+        op1_headers = isolated_env["op1_headers"]
+        op2_headers = isolated_env["op2_headers"]
+
+        valid_photos = self._upload_three(client, op1_headers)
+        res1 = client.post(
+            "/api/fuel-entries/",
+            json={
+                "vehicle_id": "v-photo-1",
+                "petrol_pump_id": "pump-photo-1",
+                "driver_name": "Driver One",
+                "gps_verification_token": get_gps_token(client, op1_headers),
+                "latitude": 18.5204,
+                "longitude": 73.8567,
+                "accuracy_m": 10.0,
+                "photos": [
+                    {"photo_type": ptype, "photo_id": valid_photos[ptype]["photo_id"]}
+                    for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+                ],
+            },
+            headers=op1_headers,
+        )
+        assert res1.status_code == 201
+
+        failed_photos = self._upload_three(client, op1_headers)
+        res_fail = client.post(
+            "/api/fuel-entries/",
+            json={
+                "vehicle_id": "v-photo-1",
+                "petrol_pump_id": "pump-photo-1",
+                "driver_name": "Driver One",
+                "gps_verification_token": get_gps_token(client, op1_headers),
+                "latitude": 18.5204,
+                "longitude": 73.8567,
+                "accuracy_m": 10.0,
+                "photos": [
+                    {"photo_type": ptype, "photo_id": failed_photos[ptype]["photo_id"]}
+                    for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT")
+                ],
+            },
+            headers=op1_headers,
+        )
+        assert res_fail.status_code == 422
+
+        # Failed uploads are deleted from S3; committed entry's S3 photos stay intact.
+        for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+            with pytest.raises(PhotoNotFoundError):
+                read_image(f"fuel-photos/{failed_photos[ptype]['photo_id']}", "s3")
+            assert read_image(f"fuel-photos/{valid_photos[ptype]['photo_id']}", "s3")
+
+        # DELETE endpoint allows deleting own unused upload, blocks other operator (403) and linked photos (409).
+        unused = self._upload_three(client, op1_headers)["FUEL_TANK"]["photo_id"]
+        assert (
+            client.delete(f"/api/fuel-entries/photos/{unused}", headers=op2_headers).status_code
+            == 403
+        )
+        assert (
+            client.delete(
+                f"/api/fuel-entries/photos/{valid_photos['FUEL_TANK']['photo_id']}",
+                headers=op1_headers,
+            ).status_code
+            == 409
+        )
+        assert (
+            client.delete(f"/api/fuel-entries/photos/{unused}", headers=op1_headers).status_code
+            == 204
+        )
+        with pytest.raises(PhotoNotFoundError):
+            read_image(f"fuel-photos/{unused}", "s3")
