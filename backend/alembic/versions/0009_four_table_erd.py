@@ -189,6 +189,19 @@ def upgrade() -> None:
     op.drop_index("ix_uploaded_photos_petrol_pump_id", table_name="uploaded_photos")
     op.drop_table("uploaded_photos")
 
+    op.create_index(
+        "ix_fuel_entries_operator_id",
+        "fuel_entries",
+        ["operator_id"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_fuel_entries_created_at",
+        "fuel_entries",
+        ["created_at"],
+        unique=False,
+    )
+
 
 def downgrade() -> None:
     raise NotImplementedError(

@@ -279,6 +279,8 @@ MAX_ALLOWED_GPS_ACCURACY_METERS=50
 ACCESS_TOKEN_EXPIRE_MINUTES=1440
 ```
 
+Copy the `GEMINI_SYSTEM_PROMPT` setting from `backend/.env.example` into `backend/.env`.
+
 Generate a secure JWT secret:
 
 ```bash
@@ -306,14 +308,15 @@ alembic current
 Expected revision for the current schema:
 
 ```text
-0008_gemini_fuel_amount (head)
+0009_four_table_erd (head)
 ```
 
 For existing databases, take a backup before applying migrations. Revision 0007
-recalculates stored mileage and distances using each vehicle's initial odometer
-and non-rejected entries. Revision 0008 adds the extracted fuel total; historical
-entries keep a null amount. The retired refill-type column remains available as
-`legacy_is_full_tank`.
+recalculates mileage using non-rejected entries. Revision 0008 adds the extracted
+fuel total; historical entries keep a null amount. Revision 0009 moves photo keys
+onto fuel entries, removes the separate photo metadata and audit tables, and adds
+indexes for operator and creation-date filters; it requires all linked historical
+photos to already be stored in S3.
 
 ### Step 5: Seed Starter Data
 
@@ -465,7 +468,7 @@ exists; it does not display the registered initial odometer.
 | GET | /api/fuel-entries/{id} | Retrieve fuel entry details |
 | PATCH | /api/fuel-entries/{id}/verify | Owner approves or rejects entry |
 
-Photo retrieval uses the authenticated application URL; after ownership checks, the backend issues a short-lived private S3 presigned URL. Historical local photos remain in the database and can be moved to S3 using `backend/scripts/migrate_local_photos_to_s3.py`.
+Photo retrieval uses the authenticated application URL; after ownership checks, the backend issues a short-lived private S3 presigned URL. The four-table migration assumes historical linked photos are already stored in S3; if any remain local, stop and arrange a data migration before applying it.
 
 Refer to Swagger UI for exact request schemas, response schemas, authentication requirements and any additional endpoints.
 
@@ -586,16 +589,14 @@ not part of this schema.
 | 0006 | Default new photo records to S3 |
 | 0007 | Backfill odometer-based mileage and preserve the retired refill flag |
 | 0008 | Add Gemini-extracted fuel purchase total |
-| 0009 | Move S3 keys to fuel entries and align with the four-table ERD |
+| 0009 | Move S3 keys to fuel entries, align the four-table ERD and add filter indexes |
 
 Always use Alembic to upgrade an existing database when the schema changes.
 Back up the database before applying revision 0009: it removes the separate photo
 metadata and audit tables. The migration stops if linked photos are still stored
-locally; from `backend/`, migrate those photos to S3 before retrying:
-
-```bash
-python -m scripts.migrate_local_photos_to_s3 --upload-dir ./uploads
-```
+locally. Ensure those photos and their existing records are already stored in S3
+before applying revision 0009. This revision also adds indexes for operator and
+creation-date filters.
 
 ---
 
