@@ -57,6 +57,10 @@ def seed_database():
 
     db = SessionLocal()
     try:
+        if db.query(User).first() is not None:
+            print("\nDatabase already seeded (users exist). Skipping seed.")
+            return
+
         # ------------------------------------------------------------------
         # 1. Owner account  (created here from .env)
         # ------------------------------------------------------------------
