@@ -23,6 +23,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
+from app.core.enums import UserRole
 from app.core.database import SessionLocal
 from app.core.security import get_password_hash
 from app.models import User
@@ -70,7 +71,7 @@ def seed_database():
             owner = User(
                 username=OWNER_USERNAME,
                 password_hash=get_password_hash(OWNER_PASSWORD),
-                role="owner",
+                role=UserRole.OWNER.value,
                 full_name=OWNER_FULL_NAME,
                 is_active=True,
             )
@@ -92,7 +93,7 @@ def seed_database():
             operator = User(
                 username=OPERATOR_USERNAME,
                 password_hash=get_password_hash(OPERATOR_PASSWORD),
-                role="operator",
+                role=UserRole.OPERATOR.value,
                 full_name=OPERATOR_FULL_NAME,
                 is_active=True,
             )

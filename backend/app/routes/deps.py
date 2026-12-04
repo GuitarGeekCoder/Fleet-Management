@@ -6,11 +6,12 @@ Provides reusable dependencies for FastAPI routes:
 - `require_role`: Restricts endpoints to specific user roles (e.g. operator, owner).
 """
 
-from typing import List
+from typing import Sequence
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
 from sqlalchemy.orm import Session
+from app.core.enums import UserRole
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.user import User
@@ -54,22 +55,27 @@ def get_current_user(db: Session = Depends(get_db), token: str = Depends(oauth2_
     return user
 
 
-def require_role(allowed_roles: List[str]):
+def require_role(allowed_roles: Sequence[UserRole]):
     """
     Role check dependency generator.
 
     Args:
-        allowed_roles (List[str]): List of allowed role names (e.g. ['owner']).
+        allowed_roles (Sequence[UserRole]): Roles permitted to access the endpoint.
 
     Returns:
         Callable: Dependency returning the user if their role is permitted.
     """
 
+    allowed_role_values = {role.value for role in allowed_roles}
+
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in allowed_roles:
+        if current_user.role not in allowed_role_values:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. Requires one of roles: {allowed_roles}. Your role: '{current_user.role}'",
+                detail=(
+                    f"Access denied. Requires one of roles: {sorted(allowed_role_values)}. "
+                    f"Your role: '{current_user.role}'"
+                ),
             )
         return current_user
 
@@ -77,5 +83,5 @@ def require_role(allowed_roles: List[str]):
 
 
 # Convenient role guards
-get_current_operator = require_role(["operator", "owner"])
-get_current_owner = require_role(["owner"])
+get_current_operator = require_role((UserRole.OPERATOR, UserRole.OWNER))
+get_current_owner = require_role((UserRole.OWNER,))

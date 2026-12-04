@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.enums import FuelEntryStatus, UserRole
 from app.core.gemini import (
     FuelReadingValidationError,
     GeminiConfigurationError,
@@ -254,7 +255,7 @@ def get_photo(
         )
         .first()
     )
-    if current_user.role == "owner":
+    if current_user.role == UserRole.OWNER.value:
         if linked_entry is None:
             raise HTTPException(status_code=404, detail="Photo not found")
     elif linked_entry is not None:
@@ -487,7 +488,7 @@ def create_fuel_entry(
         longitude=entry_in.longitude,
         accuracy_m=entry_in.accuracy_m,
         distance_from_pump_m=round(distance_from_pump, 2),
-        status="PENDING",
+        status=FuelEntryStatus.PENDING.value,
     )
 
     try:
@@ -512,7 +513,8 @@ def list_fuel_entries(
     vehicle_id: Optional[str] = Query(None, description="Filter by Vehicle ID"),
     petrol_pump_id: Optional[str] = Query(None, description="Filter by Petrol Pump ID"),
     status: Optional[str] = Query(
-        None, description="Filter by Status: PENDING, APPROVED, REJECTED"
+        None,
+        description=f"Filter by Status: {', '.join(entry_status.value for entry_status in FuelEntryStatus)}",
     ),
     start_date: Optional[datetime] = Query(
         None, description="Filter entries created on or after this date"
@@ -539,7 +541,7 @@ def list_fuel_entries(
     query = db.query(FuelEntry).order_by(FuelEntry.created_at.desc(), FuelEntry.id.desc())
 
     # RBAC: Operators can view only their own fuel entries; Owners can view all
-    if current_user.role != "owner":
+    if current_user.role != UserRole.OWNER.value:
         query = query.filter(FuelEntry.operator_id == current_user.id)
 
     if vehicle_id:
@@ -584,7 +586,7 @@ def get_fuel_entry(
     if not entry:
         raise HTTPException(status_code=404, detail="Fuel entry not found")
 
-    if current_user.role != "owner" and entry.operator_id != current_user.id:
+    if current_user.role != UserRole.OWNER.value and entry.operator_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied. Operators can only view their own fuel entries.",
@@ -602,7 +604,7 @@ def verify_fuel_entry(
 ):
     """
     Allows the Owner to Approve or Reject a fuel entry.
-    Records the decision in the audit log.
+    Stores the review decision on the fuel entry.
     """
     if db.bind is not None and db.bind.dialect.name == "sqlite":
         db.query(FuelEntry).filter(FuelEntry.id == id).update(
@@ -617,14 +619,14 @@ def verify_fuel_entry(
     db.query(Vehicle).filter(Vehicle.id == entry.vehicle_id).with_for_update().one()
 
     db.refresh(entry)
-    if entry.status != "PENDING":
+    if entry.status != FuelEntryStatus.PENDING.value:
         raise HTTPException(
             status_code=409,
             detail="Fuel entry has already been reviewed",
         )
 
     # Rejection reason is mandatory.
-    if verify_in.status == "REJECTED":
+    if verify_in.status == FuelEntryStatus.REJECTED:
         if not verify_in.rejection_reason or not verify_in.rejection_reason.strip():
             raise HTTPException(
                 status_code=400,
@@ -632,19 +634,24 @@ def verify_fuel_entry(
             )
 
     reviewed_at = datetime.now(timezone.utc)
-    rejection_reason = verify_in.rejection_reason if verify_in.status == "REJECTED" else None
+    rejection_reason = (
+        verify_in.rejection_reason if verify_in.status == FuelEntryStatus.REJECTED else None
+    )
 
     updated_rows = (
         db.query(FuelEntry)
-        .filter(FuelEntry.id == entry.id, FuelEntry.status == "PENDING")
+        .filter(
+            FuelEntry.id == entry.id,
+            FuelEntry.status == FuelEntryStatus.PENDING.value,
+        )
         .update(
             {
-                FuelEntry.status: verify_in.status,
+                FuelEntry.status: verify_in.status.value,
                 FuelEntry.rejection_reason: rejection_reason,
                 FuelEntry.reviewed_by: owner.id,
                 FuelEntry.reviewed_at: reviewed_at,
                 FuelEntry.mileage_kmpl: None
-                if verify_in.status == "REJECTED"
+                if verify_in.status == FuelEntryStatus.REJECTED
                 else entry.mileage_kmpl,
             },
             synchronize_session=False,
@@ -660,7 +667,7 @@ def verify_fuel_entry(
     db.expire(entry)
     entry = db.query(FuelEntry).filter(FuelEntry.id == id).one()
 
-    if entry.status == "REJECTED":
+    if entry.status == FuelEntryStatus.REJECTED.value:
         db.flush()
         recalculate_vehicle_mileage(db, entry.vehicle_id)
     else:
@@ -698,7 +705,7 @@ def recalculate_vehicle_mileage(db: Session, vehicle_id: str):
             FuelEntry.vehicle_id == vehicle_id,
             or_(
                 FuelEntry.status.is_(None),
-                FuelEntry.status != "REJECTED",
+                FuelEntry.status != FuelEntryStatus.REJECTED.value,
             ),
         )
         .order_by(FuelEntry.created_at.asc(), FuelEntry.id.asc())
@@ -741,7 +748,7 @@ def _format_entry_response(
             photo_id = PurePosixPath(photo_key).name
             viewable_url = _build_photo_retrieval_url(photo_id)
             legacy_vehicle_evidence = photo_type == "FUEL_TANK" and "--FUEL_TANK--" not in photo_id
-            response_type = "VEHICLE_EVIDENCE" if legacy_vehicle_evidence else photo_type
+            response_type = "VerificationStatus" if legacy_vehicle_evidence else photo_type
             photos_data.append(
                 {
                     "id": photo_id,

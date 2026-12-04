@@ -405,6 +405,11 @@ class TestAlembicMigrations:
         assert "uq_fuel_entries_fuel_tank_photo_key" in {
             constraint["name"] for constraint in inspector.get_unique_constraints("fuel_entries")
         }
+        fuel_entry_indexes = {index["name"] for index in inspector.get_indexes("fuel_entries")}
+        assert {
+            "ix_fuel_entries_operator_id",
+            "ix_fuel_entries_created_at",
+        } <= fuel_entry_indexes
 
         with engine.connect() as connection:
             legacy_entries = (

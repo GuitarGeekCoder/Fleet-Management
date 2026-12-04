@@ -3,6 +3,8 @@ from typing import Optional, List
 from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict, model_validator, field_validator
 
+from app.core.enums import FuelEntryStatus
+
 
 class UploadedPhotoResponse(BaseModel):
     id: str
@@ -173,7 +175,7 @@ class FuelEntryCreate(BaseModel):
 
 # Schema for Owner verification action
 class FuelEntryVerify(BaseModel):
-    status: str = Field(..., pattern="^(APPROVED|REJECTED)$")
+    status: FuelEntryStatus
     rejection_reason: Optional[str] = None
 
     model_config = ConfigDict(extra="forbid")

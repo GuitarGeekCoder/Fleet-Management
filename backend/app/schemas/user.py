@@ -11,6 +11,8 @@ NOTE: OwnerSignup has been intentionally removed.
 from typing import Optional
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 
+from app.core.enums import UserRole
+
 
 # ---------------------------------------------------------------------------
 # Request bodies
@@ -83,7 +85,7 @@ class Token(BaseModel):
         ..., description="Signed JWT — include as 'Authorization: Bearer <token>'"
     )
     token_type: str = Field("bearer", description="Always 'bearer'")
-    role: str = Field(..., description="User role: 'owner' or 'operator'")
+    role: UserRole
     username: str = Field(..., description="Authenticated username")
     user_id: str = Field(..., description="UUID of the authenticated user")
 
@@ -93,7 +95,7 @@ class UserResponse(BaseModel):
 
     id: str
     username: str
-    role: str
+    role: UserRole
     full_name: Optional[str] = None
     is_active: bool
 

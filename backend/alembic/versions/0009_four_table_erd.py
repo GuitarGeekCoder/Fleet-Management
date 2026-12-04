@@ -36,7 +36,7 @@ def _ensure_entry_photos_are_in_s3() -> None:
     if unmigrated_count:
         raise RuntimeError(
             "Cannot migrate fuel photos: some linked photos are not in S3. "
-            "Run the local-photo-to-S3 migration first, then retry Alembic."
+            "Migrate the linked photos and records to S3 before retrying Alembic."
         )
 
 

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from app.core.enums import FuelEntryStatus
 from app.core.database import get_db
 from app.core.mileage import get_previous_valid_odometer
 from app.models import FuelEntry, Vehicle
@@ -34,7 +35,10 @@ def list_vehicles(db: Session = Depends(get_db), current_user=Depends(get_curren
             db.query(FuelEntry.id)
             .filter(
                 FuelEntry.vehicle_id == v.id,
-                or_(FuelEntry.status.is_(None), FuelEntry.status != "REJECTED"),
+                or_(
+                    FuelEntry.status.is_(None),
+                    FuelEntry.status != FuelEntryStatus.REJECTED.value,
+                ),
             )
             .first()
             is not None
