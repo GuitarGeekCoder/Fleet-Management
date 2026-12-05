@@ -12,9 +12,9 @@ import { extractApiError, formatDateTime, formatNumber } from '../../utils/forma
 
 const PHOTO_SLOTS = [
   {
-    photoType: 'PLATE',
-    label: '1. Vehicle Number Plate',
-    instruction: 'Capture a clear, readable live photo of the vehicle license plate.',
+    photoType: 'FUEL_TANK',
+    label: '1. Vehicle Fuel Tank',
+    instruction: 'Capture the vehicle fuel filler area where the petrol or diesel is added.',
   },
   {
     photoType: 'ODOMETER',
@@ -58,17 +58,15 @@ export default function OperatorDashboardPage() {
   const [locationVerifyError, setLocationVerifyError] = useState('');
   const [verificationClock, setVerificationClock] = useState(Date.now());
 
+  const [driverName, setDriverName] = useState('');
   const [photos, setPhotos] = useState({
-    PLATE: null,
+    FUEL_TANK: null,
     ODOMETER: null,
     PUMP_DISPLAY: null,
     RECEIPT: null,
   });
   const photosRef = useRef(photos);
   photosRef.current = photos;
-
-  const [currentOdometer, setCurrentOdometer] = useState('');
-  const [fuelLitres, setFuelLitres] = useState('');
 
   const [formError, setFormError] = useState('');
   const [submitError, setSubmitError] = useState('');
@@ -79,10 +77,7 @@ export default function OperatorDashboardPage() {
     setLoadingMaster(true);
     setMasterError('');
     try {
-      const [vehicleList, pumpList] = await Promise.all([
-        getVehicles(),
-        getPetrolPumps(),
-      ]);
+      const [vehicleList, pumpList] = await Promise.all([getVehicles(), getPetrolPumps()]);
       setVehicles(vehicleList);
       setPumps(pumpList);
     } catch (err) {
@@ -115,7 +110,7 @@ export default function OperatorDashboardPage() {
       .catch((err) => {
         if (active) {
           setPreviousOdometerError(
-            extractApiError(err, "Could not load the vehicle's previous valid odometer.")
+            extractApiError(err, "Could not load the vehicle's previous valid odometer."),
           );
         }
       })
@@ -144,12 +139,12 @@ export default function OperatorDashboardPage() {
 
   const selectedVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedVehicleId) || null,
-    [vehicles, selectedVehicleId]
+    [vehicles, selectedVehicleId],
   );
 
   const selectedPump = useMemo(
     () => pumps.find((p) => p.id === selectedPumpId) || null,
-    [pumps, selectedPumpId]
+    [pumps, selectedPumpId],
   );
 
   const handleSelectPump = (pumpId) => {
@@ -205,7 +200,7 @@ export default function OperatorDashboardPage() {
       const status = err.response?.status;
       if (status === 403) {
         setLocationVerifyError(
-          `${extractApiError(err)} (Measured GPS accuracy: ±${Math.round(coords.accuracy_m)} m)`
+          `${extractApiError(err)} (Measured GPS accuracy: ±${Math.round(coords.accuracy_m)} m)`,
         );
       } else {
         setLocationVerifyError(extractApiError(err, 'Location verification failed.'));
@@ -234,42 +229,31 @@ export default function OperatorDashboardPage() {
   }, []);
 
   const allRequiredPhotosCaptured = Boolean(
-    photos.PLATE?.blob &&
-      photos.ODOMETER?.blob &&
-      photos.PUMP_DISPLAY?.blob &&
-      photos.RECEIPT?.blob
+    photos.FUEL_TANK?.blob &&
+    photos.ODOMETER?.blob &&
+    photos.PUMP_DISPLAY?.blob &&
+    photos.RECEIPT?.blob,
   );
   const secondsUntilExpiry = locationVerification?.expires_at
     ? Math.max(0, Math.ceil((locationVerification.expires_at - verificationClock) / 1000))
     : 0;
   const isLocationVerified = Boolean(
     locationVerification?.is_location_verified &&
-      locationVerification?.gps_verification_token &&
-      secondsUntilExpiry > 0
+    locationVerification?.gps_verification_token &&
+    secondsUntilExpiry > 0,
   );
 
   const validateFuelDetails = () => {
-    const odo = Number(currentOdometer);
-    const litres = Number(fuelLitres);
-
+    if (!driverName.trim()) return "Please enter the driver's name.";
     if (!selectedVehicleId) return 'Step 1: Please select a vehicle.';
     if (!selectedPumpId) return 'Step 2: Please select an authorized petrol pump.';
     if (!isLocationVerified) return 'Step 3: Live GPS location must be verified before submitting.';
     if (!allRequiredPhotosCaptured) {
-      return 'Step 4: All four mandatory live photos (PLATE, ODOMETER, PUMP_DISPLAY, RECEIPT) must be captured.';
+      return 'Step 4: All four mandatory live photos (FUEL_TANK, ODOMETER, PUMP_DISPLAY, RECEIPT) must be captured.';
     }
     if (previousOdometerError) return previousOdometerError;
     if (previousOdometerLoading || previousOdometer == null) {
       return "The selected vehicle's previous valid odometer reading is still loading.";
-    }
-    if (!currentOdometer.trim() || !Number.isFinite(odo) || odo <= 0) {
-      return 'Step 5: Enter a valid positive current odometer reading.';
-    }
-    if (odo <= previousOdometer) {
-      return `Current odometer must be greater than the previous valid reading (${formatNumber(previousOdometer)} km).`;
-    }
-    if (!fuelLitres.trim() || !Number.isFinite(litres) || litres <= 0) {
-      return 'Step 5: Enter a valid positive fuel quantity in litres.';
     }
     return '';
   };
@@ -284,7 +268,9 @@ export default function OperatorDashboardPage() {
       (!locationVerification.gps_verification_token || secondsUntilExpiry <= 0)
     ) {
       setLocationVerification(null);
-      setLocationVerifyError('Your GPS verification token expired. Verify your live location again.');
+      setLocationVerifyError(
+        'Your GPS verification token expired. Verify your live location again.',
+      );
       setSubmitError('GPS verification expired. Re-verify your live location before submitting.');
       return;
     }
@@ -304,7 +290,7 @@ export default function OperatorDashboardPage() {
 
       // Upload all four mandatory photos via modular upload adapter
       const uploadedPhotos = await Promise.all([
-        uploadFuelPhoto(photos.PLATE.blob, 'PLATE', {
+        uploadFuelPhoto(photos.FUEL_TANK.blob, 'FUEL_TANK', {
           petrolPumpId: selectedPumpId,
           gpsVerificationToken: locationVerification.gps_verification_token,
         }),
@@ -325,9 +311,8 @@ export default function OperatorDashboardPage() {
       const payload = {
         vehicle_id: selectedVehicleId,
         petrol_pump_id: selectedPumpId,
+        driver_name: driverName.trim(),
         gps_verification_token: locationVerification.gps_verification_token,
-        current_odometer: Number(currentOdometer),
-        fuel_litres: Number(fuelLitres),
         latitude: freshCoords.latitude,
         longitude: freshCoords.longitude,
         accuracy_m: freshCoords.accuracy_m,
@@ -341,15 +326,14 @@ export default function OperatorDashboardPage() {
       const detail = err.response?.data?.detail;
 
       const message =
-          typeof detail === 'string'
-            ? detail
-            : extractApiError(
-                err,
-                err.message || 'Failed to submit fuel entry.'
-              );
+        typeof detail === 'string'
+          ? detail
+          : extractApiError(err, err.message || 'Failed to submit fuel entry.');
       if (err.response?.status === 403 && /invalid or expired gps verification/i.test(message)) {
         setLocationVerification(null);
-        setLocationVerifyError('Your GPS verification token expired. Verify your live location again.');
+        setLocationVerifyError(
+          'Your GPS verification token expired. Verify your live location again.',
+        );
         setSubmitError(`${message} Verify your live location again before retrying.`);
       } else {
         setSubmitError(message);
@@ -363,14 +347,12 @@ export default function OperatorDashboardPage() {
     Object.values(photosRef.current).forEach((item) => {
       if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
     });
-    setPhotos({ PLATE: null, ODOMETER: null, PUMP_DISPLAY: null, RECEIPT: null });
+    setPhotos({ FUEL_TANK: null, ODOMETER: null, PUMP_DISPLAY: null, RECEIPT: null });
     setSelectedVehicleId('');
     setSelectedPumpId('');
     setLocationVerification(null);
     setLocationVerifyError('');
     resetLocation();
-    setCurrentOdometer('');
-    setFuelLitres('');
     setFormError('');
     setSubmitError('');
     setSubmittedEntry(null);
@@ -384,15 +366,14 @@ export default function OperatorDashboardPage() {
             <p className="text-sm font-bold uppercase tracking-wider text-emerald-700">
               Submission Confirmed
             </p>
-            <h2 className="text-2xl font-bold text-slate-900 mt-1">
-              Fuel Entry Recorded
-            </h2>
+            <h2 className="text-2xl font-bold text-slate-900 mt-1">Fuel Entry Recorded</h2>
           </div>
           <StatusBadge status={submittedEntry.status} />
         </div>
 
         <AlertBanner variant="success">
-          Your fueling record has been submitted and is currently <strong>{submittedEntry.status}</strong> owner review.
+          Your fueling record has been submitted and is currently{' '}
+          <strong>{submittedEntry.status}</strong> owner review.
         </AlertBanner>
 
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-slate-50 border border-slate-200 p-4 text-sm">
@@ -418,9 +399,17 @@ export default function OperatorDashboardPage() {
             </dd>
           </div>
           <div>
+            <dt className="text-slate-500">Total Amount</dt>
+            <dd className="font-semibold text-slate-900">
+              {submittedEntry.fuel_amount != null ? formatNumber(submittedEntry.fuel_amount) : '—'}
+            </dd>
+          </div>
+          <div>
             <dt className="text-slate-500">Distance Travelled</dt>
             <dd className="font-semibold text-slate-900">
-              {submittedEntry.distance_km != null ? `${formatNumber(submittedEntry.distance_km)} km` : '—'}
+              {submittedEntry.kms_driven != null
+                ? `${formatNumber(submittedEntry.kms_driven)} km`
+                : '—'}
             </dd>
           </div>
           <div>
@@ -433,7 +422,9 @@ export default function OperatorDashboardPage() {
           </div>
           <div>
             <dt className="text-slate-500">Submitted At</dt>
-            <dd className="font-semibold text-slate-900">{formatDateTime(submittedEntry.created_at)}</dd>
+            <dd className="font-semibold text-slate-900">
+              {formatDateTime(submittedEntry.created_at)}
+            </dd>
           </div>
         </dl>
 
@@ -461,9 +452,30 @@ export default function OperatorDashboardPage() {
       <div>
         <h2 className="text-2xl font-bold text-slate-900">Record Fuel Entry</h2>
         <p className="text-sm text-slate-600 mt-1">
-          Follow each step in order at the petrol pump. Camera capture unlocks after live GPS verification.
+          Follow each step in order at the petrol pump. Readings are extracted from your photos; do
+          not enter them manually.
         </p>
       </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-3">
+        <label htmlFor="driver-name" className="block text-sm font-semibold text-slate-800">
+          Driver's Name <span className="text-red-600">*</span>
+        </label>
+        <input
+          id="driver-name"
+          name="driver_name"
+          type="text"
+          autoComplete="name"
+          required
+          value={driverName}
+          onChange={(event) => setDriverName(event.target.value)}
+          placeholder="Enter the person driving this vehicle"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+        />
+        <p className="text-xs text-slate-500">
+          Enter the driver's name; it may be different from your operator account.
+        </p>
+      </section>
 
       {masterError && (
         <AlertBanner variant="error" title="Could not load fleet data">
@@ -484,9 +496,7 @@ export default function OperatorDashboardPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-              Step 1
-            </span>
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 1</span>
             <h3 className="text-lg font-bold text-slate-900">Select Vehicle</h3>
           </div>
           {selectedVehicle && (
@@ -522,7 +532,8 @@ export default function OperatorDashboardPage() {
                     {vehicle.model || 'Standard Fleet Vehicle'}
                   </p>
                   <p className="text-xs font-semibold text-slate-700 mt-2">
-                    Previous Odometer: {formatNumber(vehicle.latest_odometer ?? vehicle.initial_odometer)} km
+                    Previous Odometer:{' '}
+                    {formatNumber(vehicle.latest_odometer ?? vehicle.current_odometer)} km
                   </p>
                 </button>
               );
@@ -535,9 +546,7 @@ export default function OperatorDashboardPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-              Step 2
-            </span>
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 2</span>
             <h3 className="text-lg font-bold text-slate-900">Select Petrol Pump</h3>
           </div>
           {selectedPump && (
@@ -569,9 +578,7 @@ export default function OperatorDashboardPage() {
                   }`}
                 >
                   <p className="text-base font-bold text-slate-900">{pump.name}</p>
-                  {pump.address && (
-                    <p className="text-xs text-slate-600 mt-0.5">{pump.address}</p>
-                  )}
+                  {pump.address && <p className="text-xs text-slate-600 mt-0.5">{pump.address}</p>}
                   <p className="text-xs font-semibold text-slate-700 mt-2">
                     Permitted radius: {formatNumber(pump.radius_meters, 0)} m
                   </p>
@@ -586,9 +593,7 @@ export default function OperatorDashboardPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-              Step 3
-            </span>
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 3</span>
             <h3 className="text-lg font-bold text-slate-900">Verify Live Location</h3>
             <p className="text-sm text-slate-600 mt-0.5">
               High-accuracy live GPS is required at the petrol pump to unlock camera capture.
@@ -645,8 +650,7 @@ export default function OperatorDashboardPage() {
                   {' '}
                   | GPS Accuracy: <strong>±{Math.round(gpsPosition.accuracy_m)} m</strong>
                 </>
-              )}
-              {' '}
+              )}{' '}
               | Token expires in{' '}
               <strong>
                 {Math.floor(secondsUntilExpiry / 60)}:
@@ -665,9 +669,7 @@ export default function OperatorDashboardPage() {
       {/* Step 4: Capture Mandatory Photos */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-            Step 4
-          </span>
+          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 4</span>
           <h3 className="text-lg font-bold text-slate-900">Capture Mandatory Live Photos</h3>
           <p className="text-sm text-slate-600 mt-0.5">
             Capture all four photos directly with your tablet camera. Gallery uploads are disabled.
@@ -690,83 +692,42 @@ export default function OperatorDashboardPage() {
         </div>
       </section>
 
-      {/* Step 5: Enter Fuel Details */}
+      {/* Step 5: Review image readings */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-5">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-            Step 5
-          </span>
-          <h3 className="text-lg font-bold text-slate-900">Enter Fuel Details</h3>
+          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 5</span>
+          <h3 className="text-lg font-bold text-slate-900">Readings from Photos</h3>
+          <p className="text-sm text-slate-600 mt-1">
+            Gemini reads the main odometer, pump volume and total, and checks the receipt against
+            the pump display. The fuel-tank photo is supporting evidence; no plate reading is used.
+            Unclear or mismatched values must be recaptured.
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          <div>
-            <label
-              htmlFor="current_odometer"
-              className="block text-sm font-semibold text-slate-700 mb-1.5"
-            >
-              Current Odometer Reading (km)
-            </label>
-            <input
-              id="current_odometer"
-              type="number"
-              step="any"
-              min="0.01"
-              required
-              value={currentOdometer}
-              onChange={(e) => setCurrentOdometer(e.target.value)}
-              placeholder="e.g. 45600"
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 text-lg font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-            {selectedVehicle && (
-              <p className="text-xs text-slate-500 mt-1.5">
-                Previous valid reading for {selectedVehicle.vehicle_number}:{' '}
-                <strong>
-                  {previousOdometerLoading
-                    ? 'Loading...'
-                    : previousOdometer == null
-                      ? 'Unavailable'
-                      : `${formatNumber(previousOdometer)} km`}
-                </strong>
-              </p>
-            )}
-            {previousOdometerError && (
-              <p role="alert" className="text-xs text-red-700 mt-1.5">
-                {previousOdometerError}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label
-              htmlFor="fuel_litres"
-              className="block text-sm font-semibold text-slate-700 mb-1.5"
-            >
-              Fuel Quantity (Litres)
-            </label>
-            <input
-              id="fuel_litres"
-              type="number"
-              step="any"
-              min="0.01"
-              required
-              value={fuelLitres}
-              onChange={(e) => setFuelLitres(e.target.value)}
-              placeholder="e.g. 42.5"
-              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3.5 text-lg font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          </div>
-        </div>
-
+        {selectedVehicle && (
+          <p className="text-xs text-slate-500">
+            Previous valid odometer for {selectedVehicle.vehicle_number}:{' '}
+            <strong>
+              {previousOdometerLoading
+                ? 'Loading...'
+                : previousOdometer == null
+                  ? 'Unavailable'
+                  : `${formatNumber(previousOdometer)} km`}
+            </strong>
+          </p>
+        )}
+        {previousOdometerError && (
+          <p role="alert" className="text-xs text-red-700">
+            {previousOdometerError}
+          </p>
+        )}
       </section>
 
       {/* Step 6: Submit Fuel Entry */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs space-y-4">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">
-            Step 6
-          </span>
-          <h3 className="text-lg font-bold text-slate-900">Submit Fuel Entry</h3>
+          <span className="text-xs font-bold uppercase tracking-wider text-blue-600">Step 6</span>
+          <h3 className="text-lg font-bold text-slate-900">Extract &amp; Submit</h3>
           <p className="text-sm text-slate-600 mt-0.5">
             Fresh GPS coordinates are captured automatically at submission time.
           </p>
@@ -789,7 +750,7 @@ export default function OperatorDashboardPage() {
           disabled={isSubmitting || isLocating}
           className="w-full rounded-xl bg-emerald-600 px-6 py-4 text-lg font-bold text-white shadow-xs hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed transition-colors"
         >
-          {isSubmitting ? 'Capturing Fresh GPS & Submitting...' : 'Submit Fuel Entry'}
+          {isSubmitting ? 'Reading photos & submitting...' : 'Read Photos & Submit'}
         </button>
       </section>
     </form>

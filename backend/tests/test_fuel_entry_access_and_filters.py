@@ -14,7 +14,6 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.main import app as fastapi_app
-from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.models import User, Vehicle, PetrolPump, FuelEntry
@@ -86,7 +85,7 @@ def upload_three_photos(
 ):
     photos = []
 
-    for photo_type in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+    for photo_type in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
         buffer = io.BytesIO()
 
         Image.new("RGB", (100, 100), "white").save(
@@ -115,15 +114,27 @@ def upload_three_photos(
 
         assert response.status_code == 200, response.text
 
-        photos.append({
-            "photo_type": photo_type,
-            "photo_url": response.json()["photo_url"],
-        })
+        photos.append(
+            {
+                "photo_type": photo_type,
+                "photo_url": response.json()["photo_url"],
+            }
+        )
 
     return photos
 
 
-def test_operator_access_restrictions(isolated_client):
+def test_operator_access_restrictions(isolated_client, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    readings = iter(
+        (
+            gemini_readings(1500.0, 50.0),
+            gemini_readings(2500.0, 60.0),
+        )
+    )
+    monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
     client, TestingSession = isolated_client
 
     with TestingSession() as db:
@@ -150,13 +161,13 @@ def test_operator_access_restrictions(isolated_client):
 
         v1 = Vehicle(
             vehicle_number="MH-12-TEST-1",
-            initial_odometer=1000.0,
+            current_odometer=1000.0,
             is_active=True,
         )
 
         v2 = Vehicle(
             vehicle_number="MH-12-TEST-2",
-            initial_odometer=2000.0,
+            current_odometer=2000.0,
             is_active=True,
         )
 
@@ -184,8 +195,9 @@ def test_operator_access_restrictions(isolated_client):
             vehicle_id=v1_id,
             petrol_pump_id=p1_id,
             operator_id=op1_id,
+            driver_name="Operator One",
             current_odometer=1000.0,
-            previous_odometer=1000.0,
+            kms_driven=0.0,
             fuel_litres=50.0,
             status="APPROVED",
         )
@@ -194,8 +206,9 @@ def test_operator_access_restrictions(isolated_client):
             vehicle_id=v2_id,
             petrol_pump_id=p1_id,
             operator_id=op2_id,
+            driver_name="Operator Two",
             current_odometer=2000.0,
-            previous_odometer=2000.0,
+            kms_driven=0.0,
             fuel_litres=50.0,
             status="APPROVED",
         )
@@ -203,26 +216,16 @@ def test_operator_access_restrictions(isolated_client):
         db.add_all([base1, base2])
         db.commit()
 
-    op1_headers = {
-        "Authorization": f"Bearer {make_token(op1_id, 'operator')}"
-    }
+    op1_headers = {"Authorization": f"Bearer {make_token(op1_id, 'operator')}"}
 
-    op2_headers = {
-        "Authorization": f"Bearer {make_token(op2_id, 'operator')}"
-    }
+    op2_headers = {"Authorization": f"Bearer {make_token(op2_id, 'operator')}"}
 
-    owner_headers = {
-        "Authorization": f"Bearer {make_token(owner_id, 'owner')}"
-    }
+    owner_headers = {"Authorization": f"Bearer {make_token(owner_id, 'owner')}"}
 
     # Generate separate GPS tokens for both operators.
-    op1_gps_token = get_gps_token(
-        client, op1_headers, p1_id
-    )
+    op1_gps_token = get_gps_token(client, op1_headers, p1_id)
 
-    op2_gps_token = get_gps_token(
-        client, op2_headers, p1_id
-    )
+    op2_gps_token = get_gps_token(client, op2_headers, p1_id)
 
     # Operator 1 submits an entry.
     res1 = client.post(
@@ -231,9 +234,8 @@ def test_operator_access_restrictions(isolated_client):
         json={
             "vehicle_id": v1_id,
             "petrol_pump_id": p1_id,
+            "driver_name": "Driver One",
             "gps_verification_token": op1_gps_token,
-            "current_odometer": 1500.0,
-            "fuel_litres": 50.0,
             "latitude": 18.5001,
             "longitude": 73.8001,
             "accuracy_m": 10.0,
@@ -247,6 +249,7 @@ def test_operator_access_restrictions(isolated_client):
     )
 
     assert res1.status_code == 201, res1.text
+    assert res1.json()["driver_name"] == "Driver One"
 
     entry1_id = res1.json()["id"]
 
@@ -257,9 +260,8 @@ def test_operator_access_restrictions(isolated_client):
         json={
             "vehicle_id": v2_id,
             "petrol_pump_id": p1_id,
+            "driver_name": "Driver Two",
             "gps_verification_token": op2_gps_token,
-            "current_odometer": 2500.0,
-            "fuel_litres": 60.0,
             "latitude": 18.5001,
             "longitude": 73.8001,
             "accuracy_m": 10.0,
@@ -282,17 +284,11 @@ def test_operator_access_restrictions(isolated_client):
         headers=op1_headers,
     ).json()
 
-    assert all(
-        e["operator_id"] == op1_id for e in op1_list
-    )
+    assert all(e["operator_id"] == op1_id for e in op1_list)
 
-    assert any(
-        e["id"] == entry1_id for e in op1_list
-    )
+    assert any(e["id"] == entry1_id for e in op1_list)
 
-    assert not any(
-        e["id"] == entry2_id for e in op1_list
-    )
+    assert not any(e["id"] == entry2_id for e in op1_list)
 
     # Operator 2 can see only their own entries.
     op2_list = client.get(
@@ -300,17 +296,11 @@ def test_operator_access_restrictions(isolated_client):
         headers=op2_headers,
     ).json()
 
-    assert all(
-        e["operator_id"] == op2_id for e in op2_list
-    )
+    assert all(e["operator_id"] == op2_id for e in op2_list)
 
-    assert any(
-        e["id"] == entry2_id for e in op2_list
-    )
+    assert any(e["id"] == entry2_id for e in op2_list)
 
-    assert not any(
-        e["id"] == entry1_id for e in op2_list
-    )
+    assert not any(e["id"] == entry1_id for e in op2_list)
 
     # Owner can see entries from both operators.
     owner_list = client.get(
@@ -339,10 +329,7 @@ def test_operator_access_restrictions(isolated_client):
 
     assert forbidden_res.status_code == 403
 
-    assert (
-        "Operators can only view their own fuel entries"
-        in forbidden_res.json()["detail"]
-    )
+    assert "Operators can only view their own fuel entries" in forbidden_res.json()["detail"]
 
     # Owner can view any entry.
     response = client.get(
@@ -382,13 +369,13 @@ def test_dashboard_filters(isolated_client):
 
         v1 = Vehicle(
             vehicle_number="MH-14-FLT-1",
-            initial_odometer=1000.0,
+            current_odometer=1000.0,
             is_active=True,
         )
 
         v2 = Vehicle(
             vehicle_number="MH-14-FLT-2",
-            initial_odometer=2000.0,
+            current_odometer=2000.0,
             is_active=True,
         )
 
@@ -419,8 +406,9 @@ def test_dashboard_filters(isolated_client):
             vehicle_id=v1.id,
             petrol_pump_id=p1.id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=1200.0,
-            previous_odometer=1000.0,
+            kms_driven=0.0,
             fuel_litres=25.0,
             status="APPROVED",
             created_at=t0,
@@ -430,8 +418,9 @@ def test_dashboard_filters(isolated_client):
             vehicle_id=v1.id,
             petrol_pump_id=p2.id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=1400.0,
-            previous_odometer=1200.0,
+            kms_driven=200.0,
             fuel_litres=30.0,
             status="PENDING",
             created_at=t1,
@@ -441,8 +430,9 @@ def test_dashboard_filters(isolated_client):
             vehicle_id=v2.id,
             petrol_pump_id=p1.id,
             operator_id=op.id,
+            driver_name=op.full_name or op.username,
             current_odometer=2300.0,
-            previous_odometer=2000.0,
+            kms_driven=0.0,
             fuel_litres=40.0,
             status="REJECTED",
             rejection_reason="Bad photo",
@@ -454,13 +444,11 @@ def test_dashboard_filters(isolated_client):
 
         owner_token = make_token(owner.id, "owner")
 
-        v1_id, v2_id = v1.id, v2.id
-        p1_id, p2_id = p1.id, p2.id
+        v1_id = v1.id
+        p2_id = p2.id
         e1_id, e2_id, e3_id = e1.id, e2.id, e3.id
 
-    headers = {
-        "Authorization": f"Bearer {owner_token}"
-    }
+    headers = {"Authorization": f"Bearer {owner_token}"}
 
     # Filter by vehicle.
     res_v1 = client.get(
@@ -470,9 +458,7 @@ def test_dashboard_filters(isolated_client):
 
     assert len(res_v1) == 2
 
-    assert all(
-        e["vehicle_id"] == v1_id for e in res_v1
-    )
+    assert all(e["vehicle_id"] == v1_id for e in res_v1)
 
     # Filter by petrol pump.
     res_p2 = client.get(
@@ -506,9 +492,7 @@ def test_dashboard_filters(isolated_client):
 
     # Filter by date range.
     res_range = client.get(
-        "/api/fuel-entries/"
-        "?start_date=2026-11-12T00:00:00"
-        "&end_date=2026-11-18T23:59:59",
+        "/api/fuel-entries/?start_date=2026-11-12T00:00:00&end_date=2026-11-18T23:59:59",
         headers=headers,
     ).json()
 
@@ -517,18 +501,13 @@ def test_dashboard_filters(isolated_client):
 
     # Invalid date range must be rejected.
     invalid_range_res = client.get(
-        "/api/fuel-entries/"
-        "?start_date=2026-11-25"
-        "&end_date=2026-11-10",
+        "/api/fuel-entries/?start_date=2026-11-25&end_date=2026-11-10",
         headers=headers,
     )
 
     assert invalid_range_res.status_code == 400
 
-    assert (
-        "Invalid date range"
-        in invalid_range_res.json()["detail"]
-    )
+    assert "Invalid date range" in invalid_range_res.json()["detail"]
 
 
 def test_schema_validations_over_http(isolated_client):
@@ -544,7 +523,7 @@ def test_schema_validations_over_http(isolated_client):
 
         v = Vehicle(
             vehicle_number="MH-12-HTTP-1",
-            initial_odometer=1000.0,
+            current_odometer=1000.0,
             is_active=True,
         )
 
@@ -563,17 +542,14 @@ def test_schema_validations_over_http(isolated_client):
         v_id = v.id
         p_id = p.id
 
-    headers = {
-        "Authorization": f"Bearer {make_token(op_id, 'operator')}"
-    }
+    headers = {"Authorization": f"Bearer {make_token(op_id, 'operator')}"}
 
-    gps_token = get_gps_token(
-        client, headers, p_id
-    )
+    gps_token = get_gps_token(client, headers, p_id)
 
     base_payload = {
         "vehicle_id": v_id,
         "petrol_pump_id": p_id,
+        "driver_name": "Test Driver",
         "gps_verification_token": gps_token,
         "current_odometer": 1200.0,
         "fuel_litres": 30.0,
@@ -593,7 +569,7 @@ def test_schema_validations_over_http(isolated_client):
 
     dup_payload["photos"] = [
         {
-            "photo_type": "PLATE",
+            "photo_type": "FUEL_TANK",
             "photo_url": "/uploads/same.jpg",
         },
         {
@@ -623,7 +599,7 @@ def test_schema_validations_over_http(isolated_client):
 
     blank_payload["photos"] = [
         {
-            "photo_type": "PLATE",
+            "photo_type": "FUEL_TANK",
             "photo_url": "   ",
         },
         {
@@ -692,6 +668,4 @@ def test_schema_validations_over_http(isolated_client):
                 headers=headers,
             )
 
-            assert response.status_code == 422, (
-                f"Failed to reject {bad_val} for {field}"
-            )
+            assert response.status_code == 422, f"Failed to reject {bad_val} for {field}"

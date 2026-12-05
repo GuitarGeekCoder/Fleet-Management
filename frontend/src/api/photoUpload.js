@@ -1,10 +1,6 @@
 import apiClient, { getBackendOrigin } from './client';
 
-export async function uploadFuelPhoto(
-  blob,
-  photoType,
-  { petrolPumpId, gpsVerificationToken }
-) {
+export async function uploadFuelPhoto(blob, photoType, { petrolPumpId, gpsVerificationToken }) {
   if (!blob) {
     throw new Error(`Missing captured image for ${photoType}.`);
   }
@@ -51,16 +47,11 @@ export async function loadFuelPhoto(photoUrl) {
   if (!resolvedUrl) return null;
 
   const resolved = new URL(resolvedUrl);
-  const apiBase = new URL(
-  apiClient.defaults.baseURL,
-  window.location.origin
-);  const apiPath = apiBase.pathname.replace(/\/+$/, '');
+  const apiBase = new URL(apiClient.defaults.baseURL, window.location.origin);
+  const apiPath = apiBase.pathname.replace(/\/+$/, '');
   const photoPathPrefix = `${apiPath}/fuel-entries/photos/`;
 
-  if (
-    resolved.origin !== getBackendOrigin() ||
-    !resolved.pathname.startsWith(photoPathPrefix)
-  ) {
+  if (resolved.origin !== getBackendOrigin() || !resolved.pathname.startsWith(photoPathPrefix)) {
     return resolvedUrl;
   }
 

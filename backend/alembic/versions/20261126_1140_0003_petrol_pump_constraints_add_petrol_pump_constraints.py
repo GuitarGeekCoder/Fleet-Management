@@ -25,9 +25,7 @@ def upgrade():
         ).fetchall()
 
         if duplicate_names:
-            raise RuntimeError(
-                f"Duplicate petrol pump names found: {duplicate_names}"
-            )
+            raise RuntimeError(f"Duplicate petrol pump names found: {duplicate_names}")
 
         # Check existing duplicate GPS coordinates
         duplicate_locations = connection.execute(
@@ -40,42 +38,24 @@ def upgrade():
         ).fetchall()
 
         if duplicate_locations:
-            raise RuntimeError(
-                f"Duplicate pump locations found: {duplicate_locations}"
-            )
+            raise RuntimeError(f"Duplicate pump locations found: {duplicate_locations}")
 
     # SQLite and PostgreSQL compatible constraint
     with op.batch_alter_table("petrol_pumps") as batch_op:
         batch_op.drop_index("ix_petrol_pumps_name")
 
-        batch_op.create_unique_constraint(
-            "uq_petrol_pumps_lat_lon",
-            ["latitude", "longitude"]
-        )
+        batch_op.create_unique_constraint("uq_petrol_pumps_lat_lon", ["latitude", "longitude"])
 
     # Case-insensitive unique name index
     op.create_index(
-        "uq_petrol_pumps_name_ci",
-        "petrol_pumps",
-        [sa.text("lower(trim(name))")],
-        unique=True
+        "uq_petrol_pumps_name_ci", "petrol_pumps", [sa.text("lower(trim(name))")], unique=True
     )
 
 
 def downgrade():
-    op.drop_index(
-        "uq_petrol_pumps_name_ci",
-        table_name="petrol_pumps"
-    )
+    op.drop_index("uq_petrol_pumps_name_ci", table_name="petrol_pumps")
 
     with op.batch_alter_table("petrol_pumps") as batch_op:
-        batch_op.drop_constraint(
-            "uq_petrol_pumps_lat_lon",
-            type_="unique"
-        )
+        batch_op.drop_constraint("uq_petrol_pumps_lat_lon", type_="unique")
 
-        batch_op.create_index(
-            "ix_petrol_pumps_name",
-            ["name"],
-            unique=False
-        )
+        batch_op.create_index("ix_petrol_pumps_name", ["name"], unique=False)

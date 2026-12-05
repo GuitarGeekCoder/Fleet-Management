@@ -105,7 +105,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_fuel_entries_vehicle_id", "fuel_entries", ["vehicle_id"], unique=False)
-    op.create_index("ix_fuel_entries_petrol_pump_id", "fuel_entries", ["petrol_pump_id"], unique=False)
+    op.create_index(
+        "ix_fuel_entries_petrol_pump_id", "fuel_entries", ["petrol_pump_id"], unique=False
+    )
     op.create_index("ix_fuel_entries_status", "fuel_entries", ["status"], unique=False)
 
     # ------------------------------------------------------------------
@@ -121,7 +123,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["fuel_entry_id"], ["fuel_entries.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_entry_photos_fuel_entry_id", "entry_photos", ["fuel_entry_id"], unique=False)
+    op.create_index(
+        "ix_entry_photos_fuel_entry_id", "entry_photos", ["fuel_entry_id"], unique=False
+    )
 
     # ------------------------------------------------------------------
     # audit_logs

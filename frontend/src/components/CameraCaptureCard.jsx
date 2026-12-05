@@ -70,9 +70,7 @@ export default function CameraCaptureCard({
     }
 
     if (typeof window !== 'undefined' && !window.isSecureContext) {
-      setCameraError(
-        'Camera access requires a secure browser context (HTTPS or localhost).'
-      );
+      setCameraError('Camera access requires a secure browser context (HTTPS or localhost).');
       return;
     }
 
@@ -126,7 +124,7 @@ export default function CameraCaptureCard({
         });
       },
       'image/jpeg',
-      0.85
+      0.85,
     );
   };
 
@@ -157,7 +155,10 @@ export default function CameraCaptureCard({
       </div>
 
       {cameraError && (
-        <div role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2.5 text-xs text-red-800">
+        <div
+          role="alert"
+          className="rounded-xl bg-red-50 border border-red-200 px-3 py-2.5 text-xs text-red-800"
+        >
           {cameraError}
         </div>
       )}

@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     """
     Application Settings schema with values read from .env file.
     """
+
     # General Application
     PROJECT_NAME: str = os.getenv("PROJECT_NAME", "Vehicle Fuel & Mileage Tracking")
     API_PREFIX: str = os.getenv("API_PREFIX", "/api")
@@ -33,16 +34,23 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
     # Database
-    DATABASE_URL: str = os.getenv(
-        "DATABASE_URL", "sqlite:///./fuel_tracker.db"
-    )
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./fuel_tracker.db")
 
     # Photo uploads & validation
     MAX_IMAGE_SIZE_BYTES: int = int(os.getenv("MAX_IMAGE_SIZE_BYTES", str(5 * 1024 * 1024)))
 
+    # Gemini image reading
+    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    GEMINI_SYSTEM_PROMPT: str = os.getenv("GEMINI_SYSTEM_PROMPT", "")
+
     # Geofencing configurations
-    DEFAULT_GEOFENCE_RADIUS_METERS: float = float(os.getenv("DEFAULT_GEOFENCE_RADIUS_METERS", "100.0"))
-    MAX_ALLOWED_GPS_ACCURACY_METERS: float = float(os.getenv("MAX_ALLOWED_GPS_ACCURACY_METERS", "50.0"))
+    DEFAULT_GEOFENCE_RADIUS_METERS: float = float(
+        os.getenv("DEFAULT_GEOFENCE_RADIUS_METERS", "100.0")
+    )
+    MAX_ALLOWED_GPS_ACCURACY_METERS: float = float(
+        os.getenv("MAX_ALLOWED_GPS_ACCURACY_METERS", "50.0")
+    )
     PETROL_PUMP_DUPLICATE_DISTANCE_METERS: float = Field(
         default=float(os.getenv("PETROL_PUMP_DUPLICATE_DISTANCE_METERS", "20.0")),
         gt=0,
@@ -61,9 +69,7 @@ class Settings(BaseSettings):
     )
 
     model_config = SettingsConfigDict(
-        env_file=str(ENV_PATH),
-        env_file_encoding="utf-8",
-        extra="ignore"
+        env_file=str(ENV_PATH), env_file_encoding="utf-8", extra="ignore"
     )
 
 

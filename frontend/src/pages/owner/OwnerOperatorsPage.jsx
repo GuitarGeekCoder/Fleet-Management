@@ -40,7 +40,12 @@ export default function OwnerOperatorsPage() {
 
     const trimmedUsername = username.trim();
     const trimmedFullName = fullName.trim();
-    if (!trimmedUsername || trimmedUsername.length < 3 || trimmedUsername.length > 50 || /\s/.test(trimmedUsername)) {
+    if (
+      !trimmedUsername ||
+      trimmedUsername.length < 3 ||
+      trimmedUsername.length > 50 ||
+      /\s/.test(trimmedUsername)
+    ) {
       setFormError('Username must be 3-50 characters and cannot contain spaces.');
       return;
     }
@@ -92,7 +97,10 @@ export default function OwnerOperatorsPage() {
           {formSuccess && <AlertBanner variant="success">{formSuccess}</AlertBanner>}
 
           <div>
-            <label htmlFor="op_username" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="op_username"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Username *
             </label>
             <input
@@ -109,7 +117,10 @@ export default function OwnerOperatorsPage() {
           </div>
 
           <div>
-            <label htmlFor="op_full_name" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="op_full_name"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Full Name *
             </label>
             <input
@@ -126,7 +137,10 @@ export default function OwnerOperatorsPage() {
           </div>
 
           <div>
-            <label htmlFor="op_password" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="op_password"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Password * (min 8 characters)
             </label>
             <input
@@ -174,14 +188,9 @@ export default function OwnerOperatorsPage() {
           ) : (
             <div className="divide-y divide-slate-100">
               {operators.map((op) => (
-                <div
-                  key={op.id}
-                  className="py-3.5 flex items-center justify-between gap-3"
-                >
+                <div key={op.id} className="py-3.5 flex items-center justify-between gap-3">
                   <div>
-                    <p className="font-bold text-slate-900">
-                      {op.full_name || op.username}
-                    </p>
+                    <p className="font-bold text-slate-900">{op.full_name || op.username}</p>
                     <p className="text-xs text-slate-500">Username: {op.username}</p>
                   </div>
                   <span className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">

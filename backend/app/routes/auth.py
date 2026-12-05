@@ -19,6 +19,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+from app.core.enums import UserRole
 from app.core.database import get_db
 from app.core.security import verify_password, create_access_token, get_password_hash
 from app.models.user import User
@@ -31,6 +32,7 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 # POST /login — public, OAuth2 form
 # ---------------------------------------------------------------------------
+
 
 @router.post(
     "/login",
@@ -67,11 +69,12 @@ def login(
             detail="Account is deactivated. Contact the fleet owner.",
         )
 
-    access_token = create_access_token(subject=user.id, role=user.role)
+    user_role = UserRole(user.role)
+    access_token = create_access_token(subject=user.id, role=user_role)
     return {
         "access_token": access_token,
         "token_type": "bearer",
-        "role": user.role,
+        "role": user_role,
         "username": user.username,
         "user_id": user.id,
     }
@@ -80,6 +83,7 @@ def login(
 # ---------------------------------------------------------------------------
 # GET /me — authenticated
 # ---------------------------------------------------------------------------
+
 
 @router.get(
     "/me",
@@ -95,6 +99,7 @@ def me(current_user: User = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 # POST /create-operator — owner only
 # ---------------------------------------------------------------------------
+
 
 @router.post(
     "/create-operator",
@@ -116,7 +121,7 @@ def create_operator(
     Creates a new operator account under the authenticated owner.
 
     - `username` must be unique across the system.
-    - The new account is assigned `role = "operator"` automatically.
+    - The new account is assigned the operator role automatically.
     - Only an authenticated owner can call this endpoint (HTTP 403 otherwise).
     """
     username = operator_in.username.strip()
@@ -129,7 +134,7 @@ def create_operator(
     operator = User(
         username=username,
         password_hash=get_password_hash(operator_in.password),
-        role="operator",
+        role=UserRole.OPERATOR.value,
         full_name=operator_in.full_name,
         is_active=True,
     )
@@ -142,6 +147,7 @@ def create_operator(
 # ---------------------------------------------------------------------------
 # GET /operators — owner only
 # ---------------------------------------------------------------------------
+
 
 @router.get(
     "/operators",
@@ -156,6 +162,6 @@ def list_operators(
     """Lists every active operator. Restricted to authenticated owners."""
     return (
         db.query(User)
-        .filter(User.role == "operator", User.is_active == True)  # noqa: E712
+        .filter(User.role == UserRole.OPERATOR.value, User.is_active == True)  # noqa: E712
         .all()
     )

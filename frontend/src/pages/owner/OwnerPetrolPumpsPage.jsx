@@ -58,7 +58,7 @@ export default function OwnerPetrolPumpsPage() {
       const coords = await getCurrentLocation();
       await synchronizeCoordinates(
         Number(coords.latitude.toFixed(6)),
-        Number(coords.longitude.toFixed(6))
+        Number(coords.longitude.toFixed(6)),
       );
     } catch {
       // Location and reverse-geocoding errors are surfaced in their respective banners.
@@ -80,7 +80,9 @@ export default function OwnerPetrolPumpsPage() {
       }
     } catch (err) {
       if (requestId === geocodeSequence.current) {
-        setAddressError(extractApiError(err, 'Could not resolve an address for these coordinates.'));
+        setAddressError(
+          extractApiError(err, 'Could not resolve an address for these coordinates.'),
+        );
       }
     } finally {
       if (requestId === geocodeSequence.current) setResolvingAddress(false);
@@ -195,7 +197,9 @@ export default function OwnerPetrolPumpsPage() {
       return;
     }
     if (!locationSynced) {
-      setFormError('Search and select an address, or resolve the address from the map/coordinates before saving.');
+      setFormError(
+        'Search and select an address, or resolve the address from the map/coordinates before saving.',
+      );
       return;
     }
     if (latitude === '' || !Number.isFinite(lat) || lat < -90 || lat > 90) {
@@ -226,7 +230,7 @@ export default function OwnerPetrolPumpsPage() {
       setFormSuccess(
         editingPumpId
           ? `Petrol pump "${saved.name}" updated successfully.`
-          : `Petrol pump "${saved.name}" registered successfully.`
+          : `Petrol pump "${saved.name}" registered successfully.`,
       );
       clearForm();
       await loadPumps();
@@ -275,7 +279,10 @@ export default function OwnerPetrolPumpsPage() {
           </div>
 
           <div>
-            <label htmlFor="pump_address" className="block text-sm font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="pump_address"
+              className="block text-sm font-semibold text-slate-700 mb-1"
+            >
               Address (Optional)
             </label>
             <input
@@ -296,13 +303,21 @@ export default function OwnerPetrolPumpsPage() {
                 {searchingAddresses ? 'Searching...' : 'Search Address'}
               </button>
               {resolvingAddress && (
-                <span className="text-xs text-slate-500">Resolving coordinates to an address...</span>
+                <span className="text-xs text-slate-500">
+                  Resolving coordinates to an address...
+                </span>
               )}
               {locationSynced && (
-                <span className="text-xs font-semibold text-emerald-700">Address and map synchronized</span>
+                <span className="text-xs font-semibold text-emerald-700">
+                  Address and map synchronized
+                </span>
               )}
             </div>
-            {addressError && <p role="alert" className="mt-2 text-xs text-red-700">{addressError}</p>}
+            {addressError && (
+              <p role="alert" className="mt-2 text-xs text-red-700">
+                {addressError}
+              </p>
+            )}
             {addressResults.length > 0 && (
               <ul className="mt-2 divide-y divide-slate-200 rounded-xl border border-slate-200">
                 {addressResults.map((result, index) => (
@@ -374,7 +389,10 @@ export default function OwnerPetrolPumpsPage() {
             </div>
 
             <div>
-              <label htmlFor="pump_radius" className="block text-xs font-semibold text-slate-600 mb-1">
+              <label
+                htmlFor="pump_radius"
+                className="block text-xs font-semibold text-slate-600 mb-1"
+              >
                 Allowed Radius (m) *
               </label>
               <input
@@ -404,8 +422,12 @@ export default function OwnerPetrolPumpsPage() {
               className="flex-1 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
             >
               {submitting
-                ? editingPumpId ? 'Updating...' : 'Registering...'
-                : editingPumpId ? 'Save Pump Changes' : 'Register Petrol Pump'}
+                ? editingPumpId
+                  ? 'Updating...'
+                  : 'Registering...'
+                : editingPumpId
+                  ? 'Save Pump Changes'
+                  : 'Register Petrol Pump'}
             </button>
             {editingPumpId && (
               <button
@@ -439,7 +461,9 @@ export default function OwnerPetrolPumpsPage() {
           {loading ? (
             <p className="text-sm text-slate-500 py-6 text-center">Loading petrol pumps...</p>
           ) : pumps.length === 0 ? (
-            <p className="text-sm text-slate-500 py-6 text-center">No petrol pumps registered yet.</p>
+            <p className="text-sm text-slate-500 py-6 text-center">
+              No petrol pumps registered yet.
+            </p>
           ) : (
             <div className="divide-y divide-slate-100">
               {pumps.map((pump) => (

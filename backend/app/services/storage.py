@@ -45,9 +45,7 @@ def validate_image_bytes(
         raise ImageValidationError("Uploaded image file is empty.")
     if len(contents) > limit:
         max_mb = round(limit / (1024 * 1024), 2)
-        raise ImageTooLargeError(
-            f"Image file exceeds the maximum allowed size of {max_mb:g} MB."
-        )
+        raise ImageTooLargeError(f"Image file exceeds the maximum allowed size of {max_mb:g} MB.")
 
     try:
         with Image.open(io.BytesIO(contents)) as image:

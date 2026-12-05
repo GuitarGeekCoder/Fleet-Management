@@ -35,7 +35,7 @@ from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import create_access_token, get_password_hash
 from app.main import app
-from app.models import EntryPhoto, FuelEntry, PetrolPump, UploadedPhoto, User, Vehicle
+from app.models import FuelEntry, PetrolPump, User, Vehicle
 from app.services.storage import (
     ImageTooLargeError,
     ImageValidationError,
@@ -52,6 +52,8 @@ def make_image_bytes(fmt: str = "JPEG", size=(32, 32), color=(20, 120, 220)) -> 
     img = Image.new("RGB", size, color=color)
     img.save(buf, format=fmt)
     return buf.getvalue()
+
+
 def get_gps_token(client, headers):
     response = client.post(
         "/api/fuel-entries/verify-location",
@@ -76,6 +78,7 @@ def make_upload_data(client, headers, photo_type):
         "gps_verification_token": get_gps_token(client, headers),
     }
 
+
 @pytest.fixture
 def isolated_env():
     """Creates an isolated temp SQLite database and temporary filesystem."""
@@ -85,12 +88,12 @@ def isolated_env():
     os.makedirs(upload_dir, exist_ok=True)
 
     engine = create_engine(
-    f"sqlite:///{db_path}",
-    connect_args={
-        "check_same_thread": False,
-        "timeout": 30,
-    },
-)
+        f"sqlite:///{db_path}",
+        connect_args={
+            "check_same_thread": False,
+            "timeout": 30,
+        },
+    )
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base.metadata.create_all(bind=engine)
 
@@ -123,7 +126,7 @@ def isolated_env():
             id="v-photo-1",
             vehicle_number="MH-12-PH-9999",
             model="Tata Signa",
-            initial_odometer=10000.0,
+            current_odometer=10000.0,
             is_active=True,
         )
         pump = PetrolPump(
@@ -146,9 +149,15 @@ def isolated_env():
 
     app.dependency_overrides[get_db] = override_get_db
 
-    op1_headers = {"Authorization": f"Bearer {create_access_token(subject='op-photo-1', role='operator')}"}
-    op2_headers = {"Authorization": f"Bearer {create_access_token(subject='op-photo-2', role='operator')}"}
-    owner_headers = {"Authorization": f"Bearer {create_access_token(subject='owner-photo-1', role='owner')}"}
+    op1_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='op-photo-1', role='operator')}"
+    }
+    op2_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='op-photo-2', role='operator')}"
+    }
+    owner_headers = {
+        "Authorization": f"Bearer {create_access_token(subject='owner-photo-1', role='owner')}"
+    }
 
     with TestClient(app) as client:
         yield {
@@ -209,10 +218,12 @@ class TestStorageBackendBehavior:
         mock_s3 = MagicMock()
         mock_s3.put_object.side_effect = RuntimeError("S3 unavailable")
 
-        with patch.object(settings, "AWS_ACCESS_KEY_ID", "test-key"), \
-             patch.object(settings, "AWS_SECRET_ACCESS_KEY", "test-secret"), \
-             patch.object(settings, "S3_BUCKET_NAME", "test-bucket"), \
-             patch("app.services.storage.get_s3_client", return_value=mock_s3):
+        with (
+            patch.object(settings, "AWS_ACCESS_KEY_ID", "test-key"),
+            patch.object(settings, "AWS_SECRET_ACCESS_KEY", "test-secret"),
+            patch.object(settings, "S3_BUCKET_NAME", "test-bucket"),
+            patch("app.services.storage.get_s3_client", return_value=mock_s3),
+        ):
             with pytest.raises(StorageError, match="Failed to store photo in S3"):
                 save_image(make_image_bytes("JPEG"), "no_fallback.jpg", "image/jpeg")
 
@@ -231,13 +242,15 @@ class TestStorageBackendBehavior:
         mock_s3 = MagicMock()
         mock_s3.get_object.return_value = {"Body": mock_body}
 
-        with patch.object(settings, "AWS_ACCESS_KEY_ID", "test-key"), \
-             patch.object(settings, "AWS_SECRET_ACCESS_KEY", "test-secret"), \
-             patch.object(settings, "S3_BUCKET_NAME", "test-bucket"), \
-             patch("app.services.storage.get_s3_client", return_value=mock_s3):
-            saved = save_image(img, "s3_plate.png", "image/png")
+        with (
+            patch.object(settings, "AWS_ACCESS_KEY_ID", "test-key"),
+            patch.object(settings, "AWS_SECRET_ACCESS_KEY", "test-secret"),
+            patch.object(settings, "S3_BUCKET_NAME", "test-bucket"),
+            patch("app.services.storage.get_s3_client", return_value=mock_s3),
+        ):
+            saved = save_image(img, "s3_fuel_tank.png", "image/png")
             assert saved["storage_type"] == "s3"
-            assert saved["storage_reference"] == "fuel-photos/s3_plate.png"
+            assert saved["storage_reference"] == "fuel-photos/s3_fuel_tank.png"
             fetched = read_image(saved["storage_reference"], "s3")
             assert fetched == img
             mock_s3.put_object.assert_called_once()
@@ -253,10 +266,8 @@ class TestPhotoUploadAndRetrievalAPI:
         client = isolated_env["client"]
         res = client.post(
             "/api/fuel-entries/upload-photo",
-            data=make_upload_data(
-            client, isolated_env["op1_headers"], "PLATE"
-            ),
-            files={"file": ("plate.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")},
+            data=make_upload_data(client, isolated_env["op1_headers"], "FUEL_TANK"),
+            files={"file": ("fuel_tank.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")},
             headers=isolated_env["op1_headers"],
         )
         assert res.status_code == 200
@@ -272,8 +283,10 @@ class TestPhotoUploadAndRetrievalAPI:
         assert (
             client.post(
                 "/api/fuel-entries/upload-photo",
-                data=make_upload_data(client, headers, "PLATE"),
-                files={"file": ("plate.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")},
+                data=make_upload_data(client, headers, "FUEL_TANK"),
+                files={
+                    "file": ("fuel_tank.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")
+                },
             ).status_code
             == 401
         )
@@ -283,6 +296,17 @@ class TestPhotoUploadAndRetrievalAPI:
             client.post(
                 "/api/fuel-entries/upload-photo",
                 data=make_upload_data(client, headers, "SELFIE"),
+                files={
+                    "file": ("fuel_tank.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")
+                },
+                headers=headers,
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                "/api/fuel-entries/upload-photo",
+                data=make_upload_data(client, headers, "PLATE"),
                 files={"file": ("plate.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")},
                 headers=headers,
             ).status_code
@@ -293,7 +317,7 @@ class TestPhotoUploadAndRetrievalAPI:
         assert (
             client.post(
                 "/api/fuel-entries/upload-photo",
-                data=make_upload_data(client, headers, "PLATE"),
+                data=make_upload_data(client, headers, "FUEL_TANK"),
                 files={"file": ("empty.jpg", io.BytesIO(b""), "image/jpeg")},
                 headers=headers,
             ).status_code
@@ -304,7 +328,7 @@ class TestPhotoUploadAndRetrievalAPI:
         assert (
             client.post(
                 "/api/fuel-entries/upload-photo",
-                data=make_upload_data(client, headers, "PLATE"),
+                data=make_upload_data(client, headers, "FUEL_TANK"),
                 files={"file": ("fake.jpg", io.BytesIO(b"not really an image"), "image/jpeg")},
                 headers=headers,
             ).status_code
@@ -312,15 +336,13 @@ class TestPhotoUploadAndRetrievalAPI:
         )
 
         # Oversized > 5 MB -> 413
-                # Oversized > 5 MB -> 413
-        oversized = io.BytesIO(
-            b"\xff\xd8\xff\xe0" + b"0" * (5 * 1024 * 1024)
-        )
+        # Oversized > 5 MB -> 413
+        oversized = io.BytesIO(b"\xff\xd8\xff\xe0" + b"0" * (5 * 1024 * 1024))
 
         assert (
             client.post(
                 "/api/fuel-entries/upload-photo",
-                data=make_upload_data(client, headers, "PLATE"),
+                data=make_upload_data(client, headers, "FUEL_TANK"),
                 files={"file": ("big.jpg", oversized, "image/jpeg")},
                 headers=headers,
             ).status_code
@@ -333,10 +355,8 @@ class TestPhotoUploadAndRetrievalAPI:
 
         up_res = client.post(
             "/api/fuel-entries/upload-photo",
-            data=make_upload_data(
-                client, isolated_env["op1_headers"], "PLATE"
-            ),
-            files={"file": ("plate.png", io.BytesIO(img_bytes), "image/png")},
+            data=make_upload_data(client, isolated_env["op1_headers"], "FUEL_TANK"),
+            files={"file": ("fuel_tank.png", io.BytesIO(img_bytes), "image/png")},
             headers=isolated_env["op1_headers"],
         )
         assert up_res.status_code == 200
@@ -353,27 +373,37 @@ class TestPhotoUploadAndRetrievalAPI:
         assert op1_res.status_code == 200
         assert op1_res.json()["url"].startswith("https://private-s3.test/")
 
-        # Owner -> 200
+        # Unlinked uploads are not visible to owners until attached to an entry.
         owner_res = client.get(photo_url, headers=isolated_env["owner_headers"])
-        assert owner_res.status_code == 200
-        assert owner_res.json()["url"].startswith("https://private-s3.test/")
+        assert owner_res.status_code == 404
 
 
 class TestFuelEntryPhotoValidationAndConcurrency:
     def _upload_three(self, client, headers):
         uploaded = {}
-        for ptype in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+        for ptype in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
             res = client.post(
                 "/api/fuel-entries/upload-photo",
                 data=make_upload_data(client, headers, ptype),
-                files={"file": (f"{ptype.lower()}.jpg", io.BytesIO(make_image_bytes("JPEG")), "image/jpeg")},
+                files={
+                    "file": (
+                        f"{ptype.lower()}.jpg",
+                        io.BytesIO(make_image_bytes("JPEG")),
+                        "image/jpeg",
+                    )
+                },
                 headers=headers,
             )
             assert res.status_code == 200, res.text
             uploaded[ptype] = res.json()
         return uploaded
 
-    def test_submission_validates_existence_ownership_type_and_reuse(self, isolated_env):
+    def test_submission_validates_existence_ownership_type_and_reuse(
+        self, isolated_env, monkeypatch
+    ):
+        from app.routes import fuel_entries
+        from conftest import gemini_readings
+
         client = isolated_env["client"]
         op1_headers = isolated_env["op1_headers"]
         op2_headers = isolated_env["op2_headers"]
@@ -384,9 +414,8 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         base_payload = {
             "vehicle_id": "v-photo-1",
             "petrol_pump_id": "pump-photo-1",
+            "driver_name": "Test Driver",
             "gps_verification_token": get_gps_token(client, op1_headers),
-            "current_odometer": 10500.0,
-            "fuel_litres": 50.0,
             "latitude": 18.5204,
             "longitude": 73.8567,
             "accuracy_m": 10.0,
@@ -398,7 +427,7 @@ class TestFuelEntryPhotoValidationAndConcurrency:
             json={
                 **base_payload,
                 "photos": [
-                    {"photo_type": "PLATE", "photo_url": "/uploads/fake1.jpg"},
+                    {"photo_type": "FUEL_TANK", "photo_url": "/uploads/fake1.jpg"},
                     {"photo_type": "ODOMETER", "photo_url": "/uploads/fake2.jpg"},
                     {"photo_type": "PUMP_DISPLAY", "photo_url": "/uploads/fake4.jpg"},
                     {"photo_type": "RECEIPT", "photo_url": "/uploads/fake3.jpg"},
@@ -409,15 +438,22 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         assert res_arbitrary.status_code == 400
 
         # 2. Non-existent photo ID -> 404
+        missing_photo_id = f"op-photo-1--pump-photo-1--FUEL_TANK--{uuid.uuid4()}.jpg"
         res_missing = client.post(
             "/api/fuel-entries/",
             json={
                 **base_payload,
                 "photos": [
-                    {"photo_type": "PLATE", "photo_url": f"/api/fuel-entries/photos/{uuid.uuid4()}"},
-                    {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
-                    {"photo_type": "PUMP_DISPLAY", "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"]},
-                    {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                    {
+                        "photo_type": "FUEL_TANK",
+                        "photo_id": missing_photo_id,
+                    },
+                    {"photo_type": "ODOMETER", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
+                    {
+                        "photo_type": "PUMP_DISPLAY",
+                        "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
+                    },
+                    {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                 ],
             },
             headers=op1_headers,
@@ -430,10 +466,13 @@ class TestFuelEntryPhotoValidationAndConcurrency:
             json={
                 **base_payload,
                 "photos": [
-                    {"photo_type": "PLATE", "photo_url": op2_photos["PLATE"]["photo_url"]},
-                    {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
-                    {"photo_type": "PUMP_DISPLAY", "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"]},
-                    {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                    {"photo_type": "FUEL_TANK", "photo_id": op2_photos["FUEL_TANK"]["photo_id"]},
+                    {"photo_type": "ODOMETER", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
+                    {
+                        "photo_type": "PUMP_DISPLAY",
+                        "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
+                    },
+                    {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                 ],
             },
             headers=op1_headers,
@@ -446,10 +485,13 @@ class TestFuelEntryPhotoValidationAndConcurrency:
             json={
                 **base_payload,
                 "photos": [
-                    {"photo_type": "PLATE", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
-                    {"photo_type": "ODOMETER", "photo_url": op1_photos["PLATE"]["photo_url"]},
-                    {"photo_type": "PUMP_DISPLAY", "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"]},
-                    {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                    {"photo_type": "FUEL_TANK", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
+                    {"photo_type": "ODOMETER", "photo_id": op1_photos["FUEL_TANK"]["photo_id"]},
+                    {
+                        "photo_type": "PUMP_DISPLAY",
+                        "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
+                    },
+                    {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                 ],
             },
             headers=op1_headers,
@@ -457,61 +499,92 @@ class TestFuelEntryPhotoValidationAndConcurrency:
         assert res_mismatch.status_code == 400
 
         # 5. Valid submission -> 201
+        monkeypatch.setattr(
+            fuel_entries,
+            "extract_fuel_readings",
+            lambda _images: gemini_readings(10500.0, 50.0),
+        )
         valid_payload = {
             **base_payload,
             "photos": [
-                {"photo_type": "PLATE", "photo_url": op1_photos["PLATE"]["photo_url"]},
-                {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
-                {"photo_type": "PUMP_DISPLAY", "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"]},
-                {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                {"photo_type": "FUEL_TANK", "photo_id": op1_photos["FUEL_TANK"]["photo_id"]},
+                {"photo_type": "ODOMETER", "photo_id": op1_photos["ODOMETER"]["photo_id"]},
+                {
+                    "photo_type": "PUMP_DISPLAY",
+                    "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
+                },
+                {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
             ],
         }
         res_ok = client.post("/api/fuel-entries/", json=valid_payload, headers=op1_headers)
         assert res_ok.status_code == 201, res_ok.text
         entry_data = res_ok.json()
-        assert entry_data["photo_plate_url"] == op1_photos["PLATE"]["photo_url"]
+        assert entry_data["photo_fuel_tank_url"] == op1_photos["FUEL_TANK"]["photo_url"]
 
-        # Confirm DB tracks is_used=True
+        # Confirm the photo keys are persisted directly on the fuel entry.
         with isolated_env["Session"]() as db:
-            for ptype in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
-                row = db.query(UploadedPhoto).filter(UploadedPhoto.id == op1_photos[ptype]["photo_id"]).first()
-                assert row.is_used is True
-                assert row.fuel_entry_id == entry_data["id"]
+            row = db.query(FuelEntry).filter(FuelEntry.id == entry_data["id"]).one()
+            assert row.fuel_tank_photo_key.endswith(op1_photos["FUEL_TANK"]["photo_id"])
+            assert row.odometer_photo_key.endswith(op1_photos["ODOMETER"]["photo_id"])
+            assert row.pump_display_photo_key.endswith(op1_photos["PUMP_DISPLAY"]["photo_id"])
+            assert row.receipt_photo_key.endswith(op1_photos["RECEIPT"]["photo_id"])
 
         # 6. Reuse of already-used photo -> 409
         res_reuse = client.post(
             "/api/fuel-entries/",
-            json={**valid_payload, "current_odometer": 10600.0},
+            json=valid_payload,
             headers=op1_headers,
         )
         assert res_reuse.status_code == 409
 
         # 7. Owner can access entry photos via authenticated URL, other operator gets 403
-        assert client.get(entry_data["photo_plate_url"], headers=isolated_env["owner_headers"]).status_code == 200
-        assert client.get(entry_data["photo_plate_url"], headers=op2_headers).status_code == 403
+        assert (
+            client.get(
+                entry_data["photo_fuel_tank_url"], headers=isolated_env["owner_headers"]
+            ).status_code
+            == 200
+        )
+        assert client.get(entry_data["photo_fuel_tank_url"], headers=op2_headers).status_code == 403
 
-    def test_concurrent_photo_reuse_prevented(self, isolated_env):
+    def test_concurrent_photo_reuse_prevented(self, isolated_env, monkeypatch):
+        from app.routes import fuel_entries
+        from conftest import gemini_readings
+
+        monkeypatch.setattr(
+            fuel_entries,
+            "extract_fuel_readings",
+            lambda _images: gemini_readings(10500.0, 40.0),
+        )
         client = isolated_env["client"]
         op1_headers = isolated_env["op1_headers"]
         op1_photos = self._upload_three(client, op1_headers)
         gps_token = get_gps_token(client, op1_headers)
+
         def submit_with_odo(odo: float):
             return client.post(
                 "/api/fuel-entries/",
                 json={
                     "vehicle_id": "v-photo-1",
                     "petrol_pump_id": "pump-photo-1",
+                    "driver_name": "Test Driver",
                     "gps_verification_token": gps_token,
-                    "current_odometer": odo,
-                    "fuel_litres": 40.0,
                     "latitude": 18.5204,
                     "longitude": 73.8567,
                     "accuracy_m": 10.0,
                     "photos": [
-                        {"photo_type": "PLATE", "photo_url": op1_photos["PLATE"]["photo_url"]},
-                        {"photo_type": "ODOMETER", "photo_url": op1_photos["ODOMETER"]["photo_url"]},
-                        {"photo_type": "PUMP_DISPLAY", "photo_url": op1_photos["PUMP_DISPLAY"]["photo_url"]},
-                        {"photo_type": "RECEIPT", "photo_url": op1_photos["RECEIPT"]["photo_url"]},
+                        {
+                            "photo_type": "FUEL_TANK",
+                            "photo_id": op1_photos["FUEL_TANK"]["photo_id"],
+                        },
+                        {
+                            "photo_type": "ODOMETER",
+                            "photo_id": op1_photos["ODOMETER"]["photo_id"],
+                        },
+                        {
+                            "photo_type": "PUMP_DISPLAY",
+                            "photo_id": op1_photos["PUMP_DISPLAY"]["photo_id"],
+                        },
+                        {"photo_type": "RECEIPT", "photo_id": op1_photos["RECEIPT"]["photo_id"]},
                     ],
                 },
                 headers=op1_headers,
@@ -523,8 +596,10 @@ class TestFuelEntryPhotoValidationAndConcurrency:
             r1, r2 = f1.result(), f2.result()
 
         statuses = sorted([r1.status_code, r2.status_code])
-        assert statuses == [201, 409], f"Expected [201, 409], got {[r1.status_code, r2.status_code]}"
+        assert statuses == [201, 409], (
+            f"Expected [201, 409], got {[r1.status_code, r2.status_code]}"
+        )
 
         with isolated_env["Session"]() as db:
             assert db.query(FuelEntry).count() == 1
-            assert db.query(EntryPhoto).count() == 4
+            assert len(db.query(FuelEntry).one().fuel_tank_photo_key) > 0

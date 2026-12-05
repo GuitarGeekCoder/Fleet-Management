@@ -63,11 +63,7 @@ def upgrade() -> None:
             """
         )
     )
-    op.execute(
-        sa.text(
-            "UPDATE fuel_entries SET mileage_kmpl = NULL WHERE status = 'REJECTED'"
-        )
-    )
+    op.execute(sa.text("UPDATE fuel_entries SET mileage_kmpl = NULL WHERE status = 'REJECTED'"))
 
     with op.batch_alter_table("fuel_entries") as batch_op:
         batch_op.alter_column(
@@ -81,10 +77,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute(
-        sa.text(
-            "UPDATE fuel_entries SET legacy_is_full_tank = 1 "
-            "WHERE legacy_is_full_tank IS NULL"
-        )
+        sa.text("UPDATE fuel_entries SET legacy_is_full_tank = 1 WHERE legacy_is_full_tank IS NULL")
     )
     with op.batch_alter_table("fuel_entries") as batch_op:
         batch_op.alter_column(

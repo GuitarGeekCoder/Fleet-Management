@@ -1,0 +1,9 @@
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
+
+[lint.per-file-ignores]
+"test_core_flow.py" = ["E402"]
+"tests/test_fuel_entry_gps.py" = ["E402"]

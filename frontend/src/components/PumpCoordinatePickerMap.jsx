@@ -110,10 +110,7 @@ export default function PumpCoordinatePickerMap({
 
   return (
     <div className="space-y-1.5">
-      <div
-        ref={containerRef}
-        className="w-full h-64 rounded-xl border border-slate-200 z-0"
-      />
+      <div ref={containerRef} className="w-full h-64 rounded-xl border border-slate-200 z-0" />
       <p className="text-xs text-slate-500">
         Click anywhere on the map to set the petrol pump latitude and longitude.
       </p>

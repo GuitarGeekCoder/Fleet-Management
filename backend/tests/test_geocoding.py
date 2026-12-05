@@ -28,18 +28,14 @@ def test_search_normalizes_and_caches_results(monkeypatch):
 
     def fake_get(url, **kwargs):
         calls.append((url, kwargs))
-        return MockResponse(
-            [{"display_name": "10 Main Street", "lat": "18.5", "lon": "73.8"}]
-        )
+        return MockResponse([{"display_name": "10 Main Street", "lat": "18.5", "lon": "73.8"}])
 
     monkeypatch.setattr(geocoding.requests, "get", fake_get)
 
     first = geocoding.search_address("  10 Main Street ")
     second = geocoding.search_address("10 main street")
 
-    assert first == second == [
-        {"address": "10 Main Street", "latitude": 18.5, "longitude": 73.8}
-    ]
+    assert first == second == [{"address": "10 Main Street", "latitude": 18.5, "longitude": 73.8}]
     assert len(calls) == 1
     assert calls[0][1]["headers"]["User-Agent"] == geocoding.settings.NOMINATIM_USER_AGENT
 
@@ -102,7 +98,4 @@ def test_distinct_requests_are_rate_limited(monkeypatch):
     geocoding.search_address("first address")
     geocoding.search_address("second address")
 
-    assert (
-        request_times[1] - request_times[0]
-        >= geocoding.MIN_REQUEST_INTERVAL_SECONDS - 1e-9
-    )
+    assert request_times[1] - request_times[0] >= geocoding.MIN_REQUEST_INTERVAL_SECONDS - 1e-9

@@ -2,6 +2,7 @@ from math import isfinite
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.enums import FuelEntryStatus
 from app.models import FuelEntry, Vehicle
 
 
@@ -12,13 +13,13 @@ def get_previous_valid_odometer(db: Session, vehicle: Vehicle) -> float:
             FuelEntry.vehicle_id == vehicle.id,
             or_(
                 FuelEntry.status.is_(None),
-                FuelEntry.status != "REJECTED",
+                FuelEntry.status != FuelEntryStatus.REJECTED.value,
             ),
         )
         .order_by(FuelEntry.created_at.desc(), FuelEntry.id.desc())
         .first()
     )
-    return latest_entry.current_odometer if latest_entry else vehicle.initial_odometer
+    return latest_entry.current_odometer if latest_entry else vehicle.current_odometer
 
 
 def calculate_mileage(

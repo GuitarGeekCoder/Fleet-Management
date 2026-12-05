@@ -6,7 +6,7 @@ Tests for /api/vehicles endpoints:
   1. test_list_vehicles_unauthenticated        — GET / without token -> 401
   2. test_list_vehicles_as_operator            — GET / as operator returns active vehicles (200)
   3. test_list_vehicles_as_owner               — GET / as owner returns active vehicles (200)
-  4. test_list_vehicles_latest_odometer_fallback — If no fuel entries, latest_odometer == initial_odometer
+  4. test_list_vehicles_latest_odometer_fallback — No entry means no owner-visible latest reading
   5. test_list_vehicles_latest_odometer_calculated — Returns latest entry odometer, ignores REJECTED entries
   6. test_list_vehicles_excludes_inactive      — Inactive vehicles are omitted from the list
   7. test_create_vehicle_as_owner              — POST / as owner successfully creates vehicle (201)
@@ -98,8 +98,8 @@ def operator_headers():
 # Test Cases
 # ---------------------------------------------------------------------------
 
-class TestListVehicles:
 
+class TestListVehicles:
     def test_list_vehicles_unauthenticated(self, client):
         """Unauthenticated requests must be rejected with 401."""
         res = client.get("/api/vehicles/")
@@ -118,13 +118,13 @@ class TestListVehicles:
         assert isinstance(res.json(), list)
 
     def test_list_vehicles_latest_odometer_fallback(self, client, db, operator_headers):
-        """When vehicle has no fuel entries, latest_odometer should equal initial_odometer."""
+        """The stored current reading is available but not reported as a fuel-entry reading."""
         v = Vehicle(
             id="v-new-1",
             vehicle_number="MH-12-NEW-01",
             model="Tata 407",
-            initial_odometer=10000.0,
-            is_active=True
+            current_odometer=10000.0,
+            is_active=True,
         )
         db.add(v)
         db.commit()
@@ -133,8 +133,8 @@ class TestListVehicles:
         assert res.status_code == 200
         vehicle_data = next((item for item in res.json() if item["id"] == "v-new-1"), None)
         assert vehicle_data is not None
-        assert vehicle_data["initial_odometer"] == 10000.0
-        assert vehicle_data["latest_odometer"] == 10000.0
+        assert vehicle_data["current_odometer"] == 10000.0
+        assert vehicle_data["latest_odometer"] is None
 
     def test_list_vehicles_latest_odometer_with_entries(self, client, db, operator_headers):
         """latest_odometer reflects the most recent approved/pending entry, ignoring rejected."""
@@ -143,8 +143,8 @@ class TestListVehicles:
             id="v-fueled-1",
             vehicle_number="MH-12-FUEL-02",
             model="Ashok Leyland",
-            initial_odometer=20000.0,
-            is_active=True
+            current_odometer=20000.0,
+            is_active=True,
         )
         # 2. Petrol pump required for FuelEntry FK
         pump = PetrolPump(
@@ -153,7 +153,7 @@ class TestListVehicles:
             latitude=18.5,
             longitude=73.8,
             radius_meters=100.0,
-            is_active=True
+            is_active=True,
         )
         db.add_all([v, pump])
         db.commit()
@@ -164,10 +164,11 @@ class TestListVehicles:
             vehicle_id=v.id,
             petrol_pump_id=pump.id,
             operator_id="operator-uuid-1",
+            driver_name="Test Driver",
             current_odometer=20500.0,
-            previous_odometer=20000.0,
+            kms_driven=500.0,
             fuel_litres=50.0,
-            status="APPROVED"
+            status="APPROVED",
         )
         # 4. Add newer rejected entry at 99999 km (should be ignored by query)
         entry_rejected = FuelEntry(
@@ -175,10 +176,11 @@ class TestListVehicles:
             vehicle_id=v.id,
             petrol_pump_id=pump.id,
             operator_id="operator-uuid-1",
+            driver_name="Test Driver",
             current_odometer=99999.0,
-            previous_odometer=20500.0,
+            kms_driven=79499.0,
             fuel_litres=50.0,
-            status="REJECTED"
+            status="REJECTED",
         )
         db.add_all([entry_approved, entry_rejected])
         db.commit()
@@ -195,8 +197,8 @@ class TestListVehicles:
         v_inactive = Vehicle(
             id="v-inactive-1",
             vehicle_number="MH-12-INACTIVE",
-            initial_odometer=5000.0,
-            is_active=False
+            current_odometer=5000.0,
+            is_active=False,
         )
         db.add(v_inactive)
         db.commit()
@@ -208,21 +210,20 @@ class TestListVehicles:
 
 
 class TestCreateVehicle:
-
     def test_create_vehicle_as_owner(self, client, owner_headers):
         """Owner can successfully register a new vehicle."""
         payload = {
             "vehicle_number": "MH-14-AA-9999",
             "model": "BharatBenz 2823R",
-            "initial_odometer": 35000.0
+            "current_odometer": 35000.0,
         }
         res = client.post("/api/vehicles/", json=payload, headers=owner_headers)
         assert res.status_code == 201
         data = res.json()
         assert data["vehicle_number"] == "MH-14-AA-9999"
         assert data["model"] == "BharatBenz 2823R"
-        assert data["initial_odometer"] == 35000.0
-        assert data["latest_odometer"] == 35000.0
+        assert data["current_odometer"] == 35000.0
+        assert data["latest_odometer"] is None
         assert data["is_active"] is True
         assert "id" in data
 
@@ -231,7 +232,7 @@ class TestCreateVehicle:
         payload = {
             "vehicle_number": "MH-14-AA-9999",
             "model": "Another Model",
-            "initial_odometer": 1000.0
+            "current_odometer": 1000.0,
         }
         res = client.post("/api/vehicles/", json=payload, headers=owner_headers)
         assert res.status_code == 400
@@ -239,19 +240,13 @@ class TestCreateVehicle:
 
     def test_create_vehicle_as_operator_forbidden(self, client, operator_headers):
         """Operators cannot create vehicles; must return 403 Forbidden."""
-        payload = {
-            "vehicle_number": "MH-14-OP-0001",
-            "initial_odometer": 1000.0
-        }
+        payload = {"vehicle_number": "MH-14-OP-0001", "current_odometer": 1000.0}
         res = client.post("/api/vehicles/", json=payload, headers=operator_headers)
         assert res.status_code == 403
 
     def test_create_vehicle_unauthenticated(self, client):
         """Unauthenticated requests must return 401 Unauthorized."""
-        payload = {
-            "vehicle_number": "MH-14-AB-0002",
-            "initial_odometer": 0.0
-        }
+        payload = {"vehicle_number": "MH-14-AB-0002", "current_odometer": 0.0}
         res = client.post("/api/vehicles/", json=payload)
         assert res.status_code == 401
 
@@ -260,7 +255,7 @@ class TestCreateVehicle:
         for bad_number in ["   ", "12345", "hello world", "NOT-A-VEHICLE", "@@@"]:
             res = client.post(
                 "/api/vehicles/",
-                json={"vehicle_number": bad_number, "initial_odometer": 0.0},
+                json={"vehicle_number": bad_number, "current_odometer": 0.0},
                 headers=owner_headers,
             )
             assert res.status_code == 422, f"Expected 422 for {bad_number!r}, got {res.status_code}"
@@ -269,7 +264,7 @@ class TestCreateVehicle:
         """Lowercase valid vehicle number is normalized to uppercase."""
         res = client.post(
             "/api/vehicles/",
-            json={"vehicle_number": "mh-12-cd-4567", "initial_odometer": 100.0},
+            json={"vehicle_number": "mh-12-cd-4567", "current_odometer": 100.0},
             headers=owner_headers,
         )
         assert res.status_code == 201
