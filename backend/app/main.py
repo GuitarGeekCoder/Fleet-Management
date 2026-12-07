@@ -37,9 +37,19 @@ app.add_middleware(
 
 # Mount Clean API Routers under settings.API_PREFIX (default: "/api")
 app.include_router(auth.router, prefix=f"{settings.API_PREFIX}/auth", tags=["1. Authentication"])
-app.include_router(vehicles.router, prefix=f"{settings.API_PREFIX}/vehicles", tags=["2. Fleet Vehicles"])
-app.include_router(petrol_pumps.router, prefix=f"{settings.API_PREFIX}/petrol-pumps", tags=["3. Authorized Petrol Pumps"])
-app.include_router(fuel_entries.router, prefix=f"{settings.API_PREFIX}/fuel-entries", tags=["4. Fuel Entries & Mileage"])
+app.include_router(
+    vehicles.router, prefix=f"{settings.API_PREFIX}/vehicles", tags=["2. Fleet Vehicles"]
+)
+app.include_router(
+    petrol_pumps.router,
+    prefix=f"{settings.API_PREFIX}/petrol-pumps",
+    tags=["3. Authorized Petrol Pumps"],
+)
+app.include_router(
+    fuel_entries.router,
+    prefix=f"{settings.API_PREFIX}/fuel-entries",
+    tags=["4. Fuel Entries & Mileage"],
+)
 
 
 @app.get("/", summary="Health Check")

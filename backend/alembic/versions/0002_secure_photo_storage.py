@@ -37,9 +37,13 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("storage_reference", name="uq_uploaded_photos_storage_reference"),
     )
-    op.create_index("ix_uploaded_photos_uploader_id", "uploaded_photos", ["uploader_id"], unique=False)
+    op.create_index(
+        "ix_uploaded_photos_uploader_id", "uploaded_photos", ["uploader_id"], unique=False
+    )
     op.create_index("ix_uploaded_photos_is_used", "uploaded_photos", ["is_used"], unique=False)
-    op.create_index("ix_uploaded_photos_fuel_entry_id", "uploaded_photos", ["fuel_entry_id"], unique=False)
+    op.create_index(
+        "ix_uploaded_photos_fuel_entry_id", "uploaded_photos", ["fuel_entry_id"], unique=False
+    )
 
     with op.batch_alter_table("entry_photos") as batch_op:
         batch_op.add_column(sa.Column("uploaded_photo_id", sa.String(), nullable=True))

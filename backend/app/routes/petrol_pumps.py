@@ -39,9 +39,7 @@ def _ensure_location_is_unique(
 ) -> None:
     candidates = db.query(PetrolPump).filter(PetrolPump.id != (exclude_id or "")).all()
     for existing in candidates:
-        distance = calculate_distance_m(
-            latitude, longitude, existing.latitude, existing.longitude
-        )
+        distance = calculate_distance_m(latitude, longitude, existing.latitude, existing.longitude)
         if distance <= settings.PETROL_PUMP_DUPLICATE_DISTANCE_METERS:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -67,13 +65,8 @@ def _geocoding_http_error(exc: Exception) -> HTTPException:
 
 
 @router.get("/", response_model=List[PetrolPumpResponse])
-def list_petrol_pumps(
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
-):
-    return db.query(PetrolPump).filter(
-        PetrolPump.is_active.is_(True)
-    ).all()
+def list_petrol_pumps(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    return db.query(PetrolPump).filter(PetrolPump.is_active.is_(True)).all()
 
 
 @router.get("/geocode/search", summary="Search Address with OpenStreetMap")
@@ -102,30 +95,22 @@ def reverse_geocode_address(
     return {"address": address}
 
 
-@router.post(
-    "/",
-    response_model=PetrolPumpResponse,
-    status_code=status.HTTP_201_CREATED
-)
+@router.post("/", response_model=PetrolPumpResponse, status_code=status.HTTP_201_CREATED)
 def create_petrol_pump(
-    pump_in: PetrolPumpCreate,
-    db: Session = Depends(get_db),
-    owner=Depends(get_current_owner)
+    pump_in: PetrolPumpCreate, db: Session = Depends(get_db), owner=Depends(get_current_owner)
 ):
     _lock_petrol_pump_writes(db)
     cleaned_name = pump_in.name.strip()
 
     # Check duplicate name
-    existing_name = db.query(PetrolPump).filter(
-        func.lower(func.trim(PetrolPump.name))
-        == func.lower(cleaned_name)
-    ).first()
+    existing_name = (
+        db.query(PetrolPump)
+        .filter(func.lower(func.trim(PetrolPump.name)) == func.lower(cleaned_name))
+        .first()
+    )
 
     if existing_name:
-        raise HTTPException(
-            status_code=400,
-            detail="Petrol pump name is already registered."
-        )
+        raise HTTPException(status_code=400, detail="Petrol pump name is already registered.")
 
     _ensure_location_is_unique(db, pump_in.latitude, pump_in.longitude)
 
@@ -142,8 +127,7 @@ def create_petrol_pump(
         db.rollback()
 
         raise HTTPException(
-            status_code=409,
-            detail="Petrol pump registration conflicts with an existing record."
+            status_code=409, detail="Petrol pump registration conflicts with an existing record."
         )
 
     db.refresh(pump)

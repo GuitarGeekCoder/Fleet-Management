@@ -19,9 +19,7 @@ export default function OwnerLayout() {
 
   const navClass = ({ isActive }) =>
     `whitespace-nowrap px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
-      isActive
-        ? 'bg-blue-600 text-white'
-        : 'text-slate-700 hover:bg-slate-100'
+      isActive ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'
     }`;
 
   return (

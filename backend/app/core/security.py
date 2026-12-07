@@ -10,8 +10,9 @@ This module handles all cryptographic security operations:
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Union, Any
 import bcrypt
-from jose import jwt,JWTError
+from jose import jwt, JWTError
 from app.core.config import settings
+from app.core.enums import UserRole
 
 
 def get_password_hash(password: str) -> str:
@@ -47,18 +48,20 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return bcrypt.checkpw(pwd_bytes, hashed_bytes)
 
 
-def create_access_token(subject: Union[str, Any], role: str, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(
+    subject: Union[str, Any], role: UserRole | str, expires_delta: Optional[timedelta] = None
+) -> str:
     """
     Generates a cryptographically signed JSON Web Token (JWT).
 
     The token payload encodes:
     - 'sub': The unique User ID (subject of the token).
-    - 'role': The user role ('operator' or 'owner') for quick client-side and server-side authorization checks.
+    - 'role': The assigned UserRole value for authorization checks.
     - 'exp': Expiration timestamp (after which the token is invalid).
 
     Args:
         subject (str | Any): Unique identifier of the user (e.g., user UUID).
-        role (str): The role assigned to the user ('operator' or 'owner').
+        role (UserRole | str): The role assigned to the user.
         expires_delta (Optional[timedelta]): Custom token lifetime. Defaults to settings.ACCESS_TOKEN_EXPIRE_MINUTES.
 
     Returns:
@@ -69,20 +72,18 @@ def create_access_token(subject: Union[str, Any], role: str, expires_delta: Opti
         expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
+
     to_encode = {
-    "exp": expire,
-    "sub": str(subject),
-    "role": role,
-    "purpose": "access"
+        "exp": expire,
+        "sub": str(subject),
+        "role": UserRole(role).value,
+        "purpose": "access",
     }
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return encoded_jwt
 
-def create_gps_verification_token(
-    user_id: str,
-    pump_id: str
-) -> str:
+
+def create_gps_verification_token(user_id: str, pump_id: str) -> str:
 
     now = datetime.now(timezone.utc)
 
@@ -91,25 +92,19 @@ def create_gps_verification_token(
         "pump_id": str(pump_id),
         "purpose": "gps_verification",
         "iat": now,
-        "exp": now + timedelta(minutes=15)
+        "exp": now + timedelta(minutes=15),
     }
 
-    return jwt.encode(
-        payload,
-        settings.SECRET_KEY,
-        algorithm=settings.ALGORITHM
-    )
-def validate_gps_verification_token(
-    token: str,
-    user_id: str,
-    pump_id: str
-) -> bool:
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def validate_gps_verification_token(token: str, user_id: str, pump_id: str) -> bool:
     try:
         payload = jwt.decode(
             token,
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM],
-            options={"require_exp": True}
+            options={"require_exp": True},
         )
 
         return (

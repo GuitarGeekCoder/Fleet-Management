@@ -5,13 +5,7 @@ export async function getPetrolPumps() {
   return response.data;
 }
 
-export async function createPetrolPump({
-  name,
-  address,
-  latitude,
-  longitude,
-  radius_meters,
-}) {
+export async function createPetrolPump({ name, address, latitude, longitude, radius_meters }) {
   const payload = {
     name: name.trim(),
     latitude: Number(latitude),
@@ -25,7 +19,7 @@ export async function createPetrolPump({
 
 export async function updatePetrolPump(
   pumpId,
-  { name, address, latitude, longitude, radius_meters }
+  { name, address, latitude, longitude, radius_meters },
 ) {
   const payload = {
     name: name.trim(),

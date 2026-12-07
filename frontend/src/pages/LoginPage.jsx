@@ -51,9 +51,7 @@ export default function LoginPage() {
             FF
           </div>
           <h1 className="text-2xl font-bold text-slate-900">FleetFuel Tracker</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Sign in with your Owner or Operator account
-          </p>
+          <p className="text-sm text-slate-600 mt-1">Sign in with your Owner or Operator account</p>
         </div>
 
         {sessionExpiredMessage && (
@@ -130,7 +128,8 @@ export default function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-xs text-slate-500">
-          Accounts are provisioned by the fleet owner. Contact your administrator if you need access.
+          Accounts are provisioned by the fleet owner. Contact your administrator if you need
+          access.
         </p>
       </div>
     </div>

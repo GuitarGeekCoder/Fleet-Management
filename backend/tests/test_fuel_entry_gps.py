@@ -2,9 +2,9 @@
 Fuel Entry GPS Integration Tests
 """
 
+import io
 import os
 import tempfile
-import uuid
 
 _test_db_dir = tempfile.TemporaryDirectory()
 os.environ.setdefault(
@@ -14,13 +14,12 @@ os.environ.setdefault(
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import app.models
 from app.main import app as fastapi_app
-from app.core.config import settings
 from app.core.database import Base, get_db
 from app.core.security import create_access_token
 from app.models import (
@@ -28,41 +27,36 @@ from app.models import (
     Vehicle,
     PetrolPump,
     FuelEntry,
-    UploadedPhoto,
 )
 
 
-def seed_three_photos(TestingSession, uploader_id, pump_id):
+def make_jpeg_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (20, 20), "white").save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def seed_three_photos(client, headers, pump_id, gps_token):
     photos = []
-
-    with TestingSession() as db:
-        for ptype in ("PLATE", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
-            pid = str(uuid.uuid4())
-
-            db.add(
-                UploadedPhoto(
-                    id=pid,
-                    uploader_id=uploader_id,
-                    petrol_pump_id=pump_id,
-                    photo_type=ptype,
-                    storage_type="s3",
-                    storage_reference=f"fuel-photos/{pid}.jpg",
-                    content_type="image/jpeg",
-                    size_bytes=1024,
-                    is_used=False,
+    for photo_type in ("FUEL_TANK", "ODOMETER", "PUMP_DISPLAY", "RECEIPT"):
+        response = client.post(
+            "/api/fuel-entries/upload-photo",
+            headers=headers,
+            data={
+                "photo_type": photo_type,
+                "petrol_pump_id": pump_id,
+                "gps_verification_token": gps_token,
+            },
+            files={
+                "file": (
+                    f"{photo_type.lower()}.jpg",
+                    make_jpeg_bytes(),
+                    "image/jpeg",
                 )
-            )
-
-            photos.append(
-                {
-                    "photo_type": ptype,
-                    "photo_url": (
-                        f"{settings.API_PREFIX}/fuel-entries/photos/{pid}"
-                    ),
-                }
-            )
-
-        db.commit()
+            },
+        )
+        assert response.status_code == 200, response.text
+        photos.append({"photo_type": photo_type, "photo_id": response.json()["photo_id"]})
 
     return photos
 
@@ -145,7 +139,16 @@ def test_fuel_entry_without_gps(test_client):
     assert response.status_code == 401
 
 
-def test_fuel_entry_gps_validation(test_client):
+def test_fuel_entry_gps_validation(test_client, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    monkeypatch.setattr(
+        fuel_entries,
+        "extract_fuel_readings",
+        lambda _images: gemini_readings(1100.0, 20.0),
+    )
+    monkeypatch.setattr(fuel_entries, "read_image", lambda _reference, _kind: b"test-image")
     client, TestingSession = test_client
 
     # Create test operator, vehicle and petrol pump.
@@ -159,7 +162,7 @@ def test_fuel_entry_gps_validation(test_client):
 
         vehicle = Vehicle(
             vehicle_number="TEST-GPS-123",
-            initial_odometer=1000,
+            current_odometer=1000,
             is_active=True,
         )
 
@@ -183,21 +186,15 @@ def test_fuel_entry_gps_validation(test_client):
         role="operator",
     )
 
-    headers = {
-        "Authorization": f"Bearer {token}"
-    }
+    headers = {"Authorization": f"Bearer {token}"}
 
+    gps_token = get_gps_token(client, headers, pump_id)
     payload = {
         "vehicle_id": vehicle_id,
         "petrol_pump_id": pump_id,
-        "gps_verification_token": get_gps_token(
-            client, headers, pump_id
-        ),
-        "current_odometer": 1100,
-        "fuel_litres": 20,
-        "photos": seed_three_photos(
-            TestingSession, operator_id, pump_id
-        ),
+        "driver_name": "Test Driver",
+        "gps_verification_token": gps_token,
+        "photos": seed_three_photos(client, headers, pump_id, gps_token),
     }
 
     # Missing GPS -> 422
@@ -337,9 +334,7 @@ def test_verify_location(
 
     response = client.post(
         "/api/fuel-entries/verify-location",
-        headers={
-            "Authorization": f"Bearer {token}"
-        },
+        headers={"Authorization": f"Bearer {token}"},
         json={
             "petrol_pump_id": pump_id,
             "latitude": latitude,
@@ -359,7 +354,24 @@ def test_verify_location(
         assert db.query(FuelEntry).count() == 0
 
 
-def test_full_to_full_mileage(test_client):
+def test_full_to_full_mileage(test_client, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    readings = [
+        gemini_readings(odo, litres)
+        for odo, litres, _ in [
+            (45000, 50, 20.0),
+            (45200, 20, 10.0),
+            (45400, 30, 6.67),
+            (45600, 50, 4.0),
+            (46200, 100, 6.0),
+        ]
+    ]
+    readings.append(gemini_readings(46200, 100))
+    calls = iter(readings)
+    monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(calls))
+    monkeypatch.setattr(fuel_entries, "read_image", lambda _reference, _kind: b"test-image")
     client, TestingSession = test_client
 
     with TestingSession() as db:
@@ -372,7 +384,7 @@ def test_full_to_full_mileage(test_client):
 
         vehicle = Vehicle(
             vehicle_number="TEST-MILEAGE-01",
-            initial_odometer=44000,
+            current_odometer=44000,
             is_active=True,
         )
 
@@ -396,16 +408,13 @@ def test_full_to_full_mileage(test_client):
         role="operator",
     )
 
-    headers = {
-        "Authorization": f"Bearer {token}"
-    }
+    headers = {"Authorization": f"Bearer {token}"}
 
     payload = {
         "vehicle_id": vehicle_id,
         "petrol_pump_id": pump_id,
-        "gps_verification_token": get_gps_token(
-            client, headers, pump_id
-        ),
+        "driver_name": "Test Driver",
+        "gps_verification_token": get_gps_token(client, headers, pump_id),
         "latitude": 23.2599,
         "longitude": 77.4126,
         "accuracy_m": 10,
@@ -426,10 +435,8 @@ def test_full_to_full_mileage(test_client):
             headers=headers,
             json={
                 **payload,
-                "current_odometer": odometer,
-                "fuel_litres": litres,
                 "photos": seed_three_photos(
-                    TestingSession, operator_id, pump_id
+                    client, headers, pump_id, payload["gps_verification_token"]
                 ),
             },
         )
@@ -438,7 +445,7 @@ def test_full_to_full_mileage(test_client):
         assert response.json()["mileage_kmpl"] == expected
 
     with TestingSession() as db:
-        assert db.query(FuelEntry).count() == 5
+        assert db.query(FuelEntry).count() == 1
 
     # Duplicate odometer submission must fail.
     response = client.post(
@@ -446,21 +453,31 @@ def test_full_to_full_mileage(test_client):
         headers=headers,
         json={
             **payload,
-            "current_odometer": 46200,
-            "fuel_litres": 100,
             "photos": seed_three_photos(
-                TestingSession, operator_id, pump_id
+                client, headers, pump_id, payload["gps_verification_token"]
             ),
         },
     )
 
-    assert response.status_code == 400, response.text
+    assert response.status_code == 422, response.text
 
     with TestingSession() as db:
-        assert db.query(FuelEntry).count() == 5
+        assert db.query(FuelEntry).count() == 1
 
 
-def test_owner_review_and_mileage(test_client):
+def test_owner_review_and_mileage(test_client, monkeypatch):
+    from app.routes import fuel_entries
+    from conftest import gemini_readings
+
+    readings = iter(
+        (
+            gemini_readings(45000, 50),
+            gemini_readings(45200, 20),
+            gemini_readings(45600, 80),
+        )
+    )
+    monkeypatch.setattr(fuel_entries, "extract_fuel_readings", lambda _images: next(readings))
+    monkeypatch.setattr(fuel_entries, "read_image", lambda _reference, _kind: b"test-image")
     client, TestingSession = test_client
 
     with TestingSession() as db:
@@ -480,7 +497,7 @@ def test_owner_review_and_mileage(test_client):
 
         vehicle = Vehicle(
             vehicle_number="TEST-REVIEW-01",
-            initial_odometer=44000,
+            current_odometer=44000,
             is_active=True,
         )
 
@@ -506,9 +523,7 @@ def test_owner_review_and_mileage(test_client):
             role=role,
         )
 
-        return {
-            "Authorization": f"Bearer {token}"
-        }
+        return {"Authorization": f"Bearer {token}"}
 
     owner_headers = get_headers(owner_id, "owner")
     operator_headers = get_headers(operator_id, "operator")
@@ -516,44 +531,34 @@ def test_owner_review_and_mileage(test_client):
     payload = {
         "vehicle_id": vehicle_id,
         "petrol_pump_id": pump_id,
-        "gps_verification_token": get_gps_token(
-            client, operator_headers, pump_id
-        ),
+        "driver_name": "Test Driver",
+        "gps_verification_token": get_gps_token(client, operator_headers, pump_id),
         "latitude": 23.2599,
         "longitude": 77.4126,
         "accuracy_m": 10,
     }
 
-    entry_ids = []
-
-    # Create three fuel entries.
-    for odometer, litres in [
-        (45000, 50),
-        (45200, 20),
-        (45600, 80),
-    ]:
-        response = client.post(
+    def submit_next():
+        res = client.post(
             "/api/fuel-entries/",
             headers=operator_headers,
             json={
                 **payload,
-                "current_odometer": odometer,
-                "fuel_litres": litres,
                 "photos": seed_three_photos(
-                    TestingSession, operator_id, pump_id
+                    client, operator_headers, pump_id, payload["gps_verification_token"]
                 ),
             },
         )
+        assert res.status_code == 201, res.text
+        return res.json()
 
-        assert response.status_code == 201, response.text
+    first = submit_next()
+    assert first["mileage_kmpl"] == 20.0
 
-        entry_ids.append(response.json()["id"])
+    second = submit_next()
+    assert second["mileage_kmpl"] == 10.0
 
-    assert response.json()["mileage_kmpl"] == 5.0
-
-    review_url = (
-        f"/api/fuel-entries/{entry_ids[1]}/verify"
-    )
+    review_url = f"/api/fuel-entries/{second['id']}/verify"
 
     # Operator cannot approve fuel entries.
     response = client.patch(
@@ -573,7 +578,7 @@ def test_owner_review_and_mileage(test_client):
 
     assert response.status_code == 400
 
-    # Owner rejects incorrect partial refill.
+    # Owner rejects incorrect entry.
     response = client.patch(
         review_url,
         headers=owner_headers,
@@ -595,9 +600,13 @@ def test_owner_review_and_mileage(test_client):
 
     assert response.status_code == 409
 
-    # Verify recalculated mileage.
+    # Submitting a replacement entry after rejection uses 45000 as baseline: (45600 - 45000) / 80 = 7.5
+    third = submit_next()
+    assert third["mileage_kmpl"] == 7.5
+
+    # Verify entry details show recalculated mileage.
     response = client.get(
-        f"/api/fuel-entries/{entry_ids[2]}",
+        f"/api/fuel-entries/{third['id']}",
         headers=owner_headers,
     )
 
@@ -606,7 +615,7 @@ def test_owner_review_and_mileage(test_client):
 
     # Owner approves the final entry.
     response = client.patch(
-        f"/api/fuel-entries/{entry_ids[2]}/verify",
+        f"/api/fuel-entries/{third['id']}/verify",
         headers=owner_headers,
         json={"status": "APPROVED"},
     )
