@@ -57,6 +57,7 @@ from app.services.storage import (
     ImageValidationError,
     PhotoNotFoundError,
     StorageError,
+    delete_image,
     get_viewable_url,
     read_image,
     save_image,
@@ -283,6 +284,76 @@ def get_photo(
     return {"url": signed_url, "expires_in": 300}
 
 
+def _cleanup_unused_s3_photos(db: Session, keys: list[str]) -> None:
+    """Delete S3 photo keys that are no longer referenced by any fuel entry."""
+    unique_keys = [key for key in dict.fromkeys(keys) if key]
+    if not unique_keys:
+        return
+
+    referenced_rows = (
+        db.query(
+            FuelEntry.fuel_tank_photo_key,
+            FuelEntry.odometer_photo_key,
+            FuelEntry.pump_display_photo_key,
+            FuelEntry.receipt_photo_key,
+        )
+        .filter(
+            or_(
+                FuelEntry.fuel_tank_photo_key.in_(unique_keys),
+                FuelEntry.odometer_photo_key.in_(unique_keys),
+                FuelEntry.pump_display_photo_key.in_(unique_keys),
+                FuelEntry.receipt_photo_key.in_(unique_keys),
+            )
+        )
+        .all()
+    )
+    referenced_keys = {col for row in referenced_rows for col in row if col is not None}
+
+    for key in unique_keys:
+        if key not in referenced_keys:
+            delete_image(key, "s3")
+
+
+@router.delete(
+    "/photos/{photo_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete Unused Uploaded Photo",
+)
+def delete_unused_photo(
+    photo_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_operator),
+):
+    """Remove an operator's unsubmitted uploaded photo from S3."""
+    key = _photo_key(photo_id)
+    if not photo_id.startswith(f"{current_user.id}--"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Operators can only delete their own uploaded photos.",
+        )
+
+    linked_entry = (
+        db.query(FuelEntry.id)
+        .filter(
+            or_(
+                FuelEntry.fuel_tank_photo_key == key,
+                FuelEntry.odometer_photo_key == key,
+                FuelEntry.pump_display_photo_key == key,
+                FuelEntry.receipt_photo_key == key,
+            )
+        )
+        .first()
+    )
+    if linked_entry is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete a photo that is attached to a fuel entry.",
+        )
+
+    delete_image(key, "s3")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post(
     "/",
     response_model=FuelEntryResponse,
@@ -427,7 +498,6 @@ def create_fuel_entry(
                 if mime_type not in {"image/jpeg", "image/png", "image/webp"}:
                     raise StorageError(f"Unsupported image type for {photo_type} photo.")
                 images[photo_type] = (contents, mime_type)
-        readings = extract_fuel_readings(images)
     except PhotoNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -438,12 +508,19 @@ def create_fuel_entry(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not retrieve the submitted evidence photos.",
         ) from exc
+
+    uploaded_keys = list(photo_keys.values())
+
+    try:
+        readings = extract_fuel_readings(images)
     except GeminiConfigurationError as exc:
+        _cleanup_unused_s3_photos(db, uploaded_keys)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
     except GeminiRequestError as exc:
+        _cleanup_unused_s3_photos(db, uploaded_keys)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=str(exc),
@@ -456,6 +533,7 @@ def create_fuel_entry(
             previous_odometer,
         )
     except FuelReadingValidationError as exc:
+        _cleanup_unused_s3_photos(db, uploaded_keys)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
@@ -469,43 +547,93 @@ def create_fuel_entry(
         current_fuel_litres=fuel_litres,
     )
 
-    # 7. Save Core Fuel Entry & atomically claim uploaded photos
-    new_entry = FuelEntry(
-        vehicle_id=vehicle.id,
-        petrol_pump_id=pump.id,
-        operator_id=current_user.id,
-        driver_name=entry_in.driver_name,
-        fuel_tank_photo_key=photo_keys["FUEL_TANK"],
-        odometer_photo_key=photo_keys["ODOMETER"],
-        pump_display_photo_key=photo_keys["PUMP_DISPLAY"],
-        receipt_photo_key=photo_keys["RECEIPT"],
-        current_odometer=current_odometer,
-        fuel_litres=fuel_litres,
-        fuel_amount=fuel_amount,
-        kms_driven=kms_driven,
-        mileage_kmpl=mileage_kmpl,
-        latitude=entry_in.latitude,
-        longitude=entry_in.longitude,
-        accuracy_m=entry_in.accuracy_m,
-        distance_from_pump_m=round(distance_from_pump, 2),
-        status=FuelEntryStatus.PENDING.value,
+    # 7. Replace the vehicle's single fuel entry in-place (or insert if none exists)
+    #    and remove the previous entry's S3 photos after commit.
+    existing_entry = db.query(FuelEntry).filter(FuelEntry.vehicle_id == vehicle.id).first()
+    old_photo_keys = (
+        [
+            key
+            for key in (
+                existing_entry.fuel_tank_photo_key,
+                existing_entry.odometer_photo_key,
+                existing_entry.pump_display_photo_key,
+                existing_entry.receipt_photo_key,
+            )
+            if key
+        ]
+        if existing_entry is not None
+        else []
     )
 
+    if existing_entry is not None:
+        existing_entry.petrol_pump_id = pump.id
+        existing_entry.operator_id = current_user.id
+        existing_entry.reviewed_by = None
+        existing_entry.driver_name = entry_in.driver_name
+        existing_entry.fuel_tank_photo_key = photo_keys["FUEL_TANK"]
+        existing_entry.odometer_photo_key = photo_keys["ODOMETER"]
+        existing_entry.pump_display_photo_key = photo_keys["PUMP_DISPLAY"]
+        existing_entry.receipt_photo_key = photo_keys["RECEIPT"]
+        existing_entry.current_odometer = current_odometer
+        existing_entry.fuel_litres = fuel_litres
+        existing_entry.fuel_amount = fuel_amount
+        existing_entry.kms_driven = kms_driven
+        existing_entry.mileage_kmpl = mileage_kmpl
+        existing_entry.latitude = entry_in.latitude
+        existing_entry.longitude = entry_in.longitude
+        existing_entry.accuracy_m = entry_in.accuracy_m
+        existing_entry.distance_from_pump_m = round(distance_from_pump, 2)
+        existing_entry.status = FuelEntryStatus.PENDING.value
+        existing_entry.rejection_reason = None
+        existing_entry.reviewed_at = None
+        existing_entry.created_at = datetime.now(timezone.utc)
+        saved_entry = existing_entry
+    else:
+        saved_entry = FuelEntry(
+            vehicle_id=vehicle.id,
+            petrol_pump_id=pump.id,
+            operator_id=current_user.id,
+            driver_name=entry_in.driver_name,
+            fuel_tank_photo_key=photo_keys["FUEL_TANK"],
+            odometer_photo_key=photo_keys["ODOMETER"],
+            pump_display_photo_key=photo_keys["PUMP_DISPLAY"],
+            receipt_photo_key=photo_keys["RECEIPT"],
+            current_odometer=current_odometer,
+            fuel_litres=fuel_litres,
+            fuel_amount=fuel_amount,
+            kms_driven=kms_driven,
+            mileage_kmpl=mileage_kmpl,
+            latitude=entry_in.latitude,
+            longitude=entry_in.longitude,
+            accuracy_m=entry_in.accuracy_m,
+            distance_from_pump_m=round(distance_from_pump, 2),
+            status=FuelEntryStatus.PENDING.value,
+        )
+        db.add(saved_entry)
+
     try:
-        db.add(new_entry)
         vehicle.current_odometer = current_odometer
         db.commit()
-        db.refresh(new_entry)
+        db.refresh(saved_entry)
     except HTTPException:
+        db.rollback()
+        _cleanup_unused_s3_photos(db, uploaded_keys)
         raise
     except IntegrityError as exc:
         db.rollback()
+        _cleanup_unused_s3_photos(db, uploaded_keys)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="One or more photos have already been used in another fuel entry.",
         ) from exc
+    except Exception:
+        db.rollback()
+        _cleanup_unused_s3_photos(db, uploaded_keys)
+        raise
 
-    return _format_entry_response(new_entry, vehicle, pump, current_user)
+    _cleanup_unused_s3_photos(db, old_photo_keys)
+
+    return _format_entry_response(saved_entry, vehicle, pump, current_user)
 
 
 @router.get("/", response_model=List[FuelEntryResponse], summary="List Fuel Entries")
