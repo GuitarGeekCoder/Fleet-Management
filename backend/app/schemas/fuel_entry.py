@@ -173,6 +173,33 @@ class FuelEntryCreate(BaseModel):
         return self
 
 
+class FuelEntrySubmissionData(BaseModel):
+    vehicle_id: str = Field(..., min_length=1)
+    petrol_pump_id: str = Field(..., min_length=1)
+    operator_id: str = Field(..., min_length=1)
+    driver_name: str = Field(..., min_length=1)
+    fuel_tank_photo_key: str = Field(..., min_length=1)
+    odometer_photo_key: str = Field(..., min_length=1)
+    pump_display_photo_key: str = Field(..., min_length=1)
+    receipt_photo_key: str = Field(..., min_length=1)
+    current_odometer: float = Field(..., gt=0, allow_inf_nan=False)
+    fuel_litres: float = Field(..., gt=0, allow_inf_nan=False)
+    fuel_amount: float = Field(..., gt=0, allow_inf_nan=False)
+    kms_driven: float = Field(..., gt=0, allow_inf_nan=False)
+    mileage_kmpl: float = Field(..., gt=0, allow_inf_nan=False)
+    latitude: float = Field(..., ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(..., ge=-180, le=180, allow_inf_nan=False)
+    accuracy_m: float = Field(..., ge=0, allow_inf_nan=False)
+    distance_from_pump_m: float = Field(..., ge=0, allow_inf_nan=False)
+    status: FuelEntryStatus
+    rejection_reason: Optional[str] = None
+    reviewed_by: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    created_at: datetime
+
+    model_config = ConfigDict(extra="forbid", use_enum_values=True)
+
+
 # Schema for Owner verification action
 class FuelEntryVerify(BaseModel):
     status: FuelEntryStatus

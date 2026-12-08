@@ -43,6 +43,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    down_revision = '0009_four_table_erd'
     with op.batch_alter_table("fuel_entries") as batch_op:
         batch_op.drop_constraint("uq_fuel_entries_vehicle_id", type_="unique")

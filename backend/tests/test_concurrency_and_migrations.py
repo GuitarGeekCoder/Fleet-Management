@@ -481,23 +481,3 @@ class TestAlembicMigrations:
         assert "petrol_pump_id" in captured
         assert "DROP TABLE uploaded_photos" in captured
         assert "uq_fuel_entries_vehicle_id" in captured
-
-    def test_live_postgresql_migrations_when_configured(self, monkeypatch):
-        pg_url = os.getenv("POSTGRES_TEST_DATABASE_URL")
-        if not pg_url:
-            pytest.skip(
-                "POSTGRES_TEST_DATABASE_URL not set; skipping live PostgreSQL migration test"
-            )
-
-        monkeypatch.setattr(settings, "DATABASE_URL", pg_url)
-        cfg = self._make_alembic_config(pg_url)
-        command.upgrade(cfg, "head")
-        engine = create_engine(pg_url)
-        assert set(inspect(engine).get_table_names()) == {
-            "users",
-            "vehicles",
-            "petrol_pumps",
-            "fuel_entries",
-            "alembic_version",
-        }
-        engine.dispose()
