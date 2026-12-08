@@ -10,7 +10,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "0010_single_fuel_entry_per_vehicle"
+revision: str = "0010_single_fuel_entry"
 down_revision: Union[str, None] = "0009_four_table_erd"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -43,5 +43,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    down_revision = '0009_four_table_erd'
     with op.batch_alter_table("fuel_entries") as batch_op:
         batch_op.drop_constraint("uq_fuel_entries_vehicle_id", type_="unique")

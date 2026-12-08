@@ -19,6 +19,20 @@ ENV_PATH = BASE_DIR / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
 
+def _build_database_url() -> str:
+    """Use explicit DATABASE_URL if set, else construct PostgreSQL URL from POSTGRES_* vars."""
+    explicit_url = os.getenv("DATABASE_URL")
+    if explicit_url:
+        return explicit_url
+    if any(os.getenv(k) for k in ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB")):
+        user = os.getenv("POSTGRES_USER", "postgres")
+        password = os.getenv("POSTGRES_PASSWORD", "password")
+        host = os.getenv("POSTGRES_HOST", "db")
+        db_name = os.getenv("POSTGRES_DB", "vehicle_management")
+        return f"postgresql+psycopg2://{user}:{password}@{host}:5432/{db_name}"
+    return "sqlite:///./fuel_tracker.db"
+
+
 class Settings(BaseSettings):
     """
     Application Settings schema with values read from .env file.
@@ -34,7 +48,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
 
     # Database
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./fuel_tracker.db")
+    DATABASE_URL: str = _build_database_url()
 
     # Photo uploads & validation
     MAX_IMAGE_SIZE_BYTES: int = int(os.getenv("MAX_IMAGE_SIZE_BYTES", str(5 * 1024 * 1024)))
