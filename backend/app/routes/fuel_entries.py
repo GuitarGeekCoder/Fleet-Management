@@ -48,6 +48,7 @@ from app.schemas.fuel_entry import (
     EntryPhotoCreate,
     FuelEntryCreate,
     FuelEntryResponse,
+    FuelEntrySubmissionData,
     FuelEntryVerify,
     UploadedPhotoResponse,
 )
@@ -535,7 +536,7 @@ def create_fuel_entry(
     except FuelReadingValidationError as exc:
         _cleanup_unused_s3_photos(db, uploaded_keys)
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
 
@@ -550,66 +551,48 @@ def create_fuel_entry(
     # 7. Replace the vehicle's single fuel entry in-place (or insert if none exists)
     #    and remove the previous entry's S3 photos after commit.
     existing_entry = db.query(FuelEntry).filter(FuelEntry.vehicle_id == vehicle.id).first()
-    old_photo_keys = (
-        [
-            key
-            for key in (
-                existing_entry.fuel_tank_photo_key,
-                existing_entry.odometer_photo_key,
-                existing_entry.pump_display_photo_key,
-                existing_entry.receipt_photo_key,
-            )
-            if key
-        ]
-        if existing_entry is not None
-        else []
+    old_photo_keys = list(
+        filter(
+            None,
+            (
+                getattr(existing_entry, field, None)
+                for field in (
+                    "fuel_tank_photo_key",
+                    "odometer_photo_key",
+                    "pump_display_photo_key",
+                    "receipt_photo_key",
+                )
+            ),
+        )
     )
 
-    if existing_entry is not None:
-        existing_entry.petrol_pump_id = pump.id
-        existing_entry.operator_id = current_user.id
-        existing_entry.reviewed_by = None
-        existing_entry.driver_name = entry_in.driver_name
-        existing_entry.fuel_tank_photo_key = photo_keys["FUEL_TANK"]
-        existing_entry.odometer_photo_key = photo_keys["ODOMETER"]
-        existing_entry.pump_display_photo_key = photo_keys["PUMP_DISPLAY"]
-        existing_entry.receipt_photo_key = photo_keys["RECEIPT"]
-        existing_entry.current_odometer = current_odometer
-        existing_entry.fuel_litres = fuel_litres
-        existing_entry.fuel_amount = fuel_amount
-        existing_entry.kms_driven = kms_driven
-        existing_entry.mileage_kmpl = mileage_kmpl
-        existing_entry.latitude = entry_in.latitude
-        existing_entry.longitude = entry_in.longitude
-        existing_entry.accuracy_m = entry_in.accuracy_m
-        existing_entry.distance_from_pump_m = round(distance_from_pump, 2)
-        existing_entry.status = FuelEntryStatus.PENDING.value
-        existing_entry.rejection_reason = None
-        existing_entry.reviewed_at = None
-        existing_entry.created_at = datetime.now(timezone.utc)
-        saved_entry = existing_entry
-    else:
-        saved_entry = FuelEntry(
-            vehicle_id=vehicle.id,
-            petrol_pump_id=pump.id,
-            operator_id=current_user.id,
-            driver_name=entry_in.driver_name,
-            fuel_tank_photo_key=photo_keys["FUEL_TANK"],
-            odometer_photo_key=photo_keys["ODOMETER"],
-            pump_display_photo_key=photo_keys["PUMP_DISPLAY"],
-            receipt_photo_key=photo_keys["RECEIPT"],
-            current_odometer=current_odometer,
-            fuel_litres=fuel_litres,
-            fuel_amount=fuel_amount,
-            kms_driven=kms_driven,
-            mileage_kmpl=mileage_kmpl,
-            latitude=entry_in.latitude,
-            longitude=entry_in.longitude,
-            accuracy_m=entry_in.accuracy_m,
-            distance_from_pump_m=round(distance_from_pump, 2),
-            status=FuelEntryStatus.PENDING.value,
+    entry_data = FuelEntrySubmissionData(
+        vehicle_id=vehicle.id,
+        petrol_pump_id=pump.id,
+        operator_id=current_user.id,
+        driver_name=entry_in.driver_name,
+        fuel_tank_photo_key=photo_keys["FUEL_TANK"],
+        odometer_photo_key=photo_keys["ODOMETER"],
+        pump_display_photo_key=photo_keys["PUMP_DISPLAY"],
+        receipt_photo_key=photo_keys["RECEIPT"],
+        current_odometer=current_odometer,
+        fuel_litres=fuel_litres,
+        fuel_amount=fuel_amount,
+        kms_driven=kms_driven,
+        mileage_kmpl=mileage_kmpl,
+        latitude=entry_in.latitude,
+        longitude=entry_in.longitude,
+        accuracy_m=entry_in.accuracy_m,
+        distance_from_pump_m=round(distance_from_pump, 2),
+        status=FuelEntryStatus.PENDING,
+        created_at=datetime.now(timezone.utc),
+    )
+    saved_entry = db.merge(
+        FuelEntry(
+            id=getattr(existing_entry, "id", None) or str(uuid.uuid4()),
+            **entry_data.model_dump(),
         )
-        db.add(saved_entry)
+    )
 
     try:
         vehicle.current_odometer = current_odometer
